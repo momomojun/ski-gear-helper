@@ -422,7 +422,7 @@ class SunAndSkiAdapter(Adapter):
             title=title,
             price=price,
             compare_at=compare,
-            currency="USD",
+            currency=self.resolve_currency(),
             vendor=vendor,
             product_type=None,  # 按网站的分类组抓取，没有单独的商品类型字段
             image=d.get("image_url"),

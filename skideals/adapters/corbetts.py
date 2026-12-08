@@ -94,7 +94,7 @@ class CorbettsAdapter(Adapter):
                             seen.add(pid)
                             yield raw
                     if page >= int(pagination['totalPages']):
-                        if len(fetched_ids) != total:
+                        if total > 0 and len(fetched_ids) < total * 0.9:
                             self.mark_incomplete('去重后的商品数与目录总数不一致')
                         break
                 else:

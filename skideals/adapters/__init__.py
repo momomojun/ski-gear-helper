@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 
 ADAPTERS: dict[str, tuple[str, str]] = {
+    "powder7": ("powder7", "Powder7Adapter"),
     "corbetts": ("corbetts", "CorbettsAdapter"),
     "bobs": ("bobs", "BobsAdapter"),
     "shopify": ("shopify", "ShopifyAdapter"),

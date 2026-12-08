@@ -155,3 +155,6 @@ def test_retailer_partial_aggregation_after_first_category_failed(isolated_db, m
     assert result['status'] == 'partial'
     with db.connect() as conn:
         assert conn.execute('SELECT last_status FROM retailers').fetchone()[0] == 'partial'
+        # 临时库已存在一条旧商品；部分结果不应使网站数量停留在默认 0。
+        row = conn.execute('SELECT n_active,last_ok_at FROM retailers').fetchone()
+        assert row['n_active'] == 1 and row['last_ok_at'] is None

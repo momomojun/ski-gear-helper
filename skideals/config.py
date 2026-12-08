@@ -20,8 +20,9 @@ DEFAULT_SETTINGS = {
     "sales_tax_pct": 6.25,        # 美国销售税（马萨诸塞州 6.25%），只用于估算到手价
     "notify_desktop": True,       # 降价时弹 Windows 通知
     "intl_cache_days": 3,         # 日本价格缓存天数
-    "crawl_workers": 6,           # 同时抓取的网站数（同一网站内部始终串行、限速）
+    "crawl_workers": 16,          # 同时抓取的网站数（同一网站内部始终串行、限速）
     "auto_crawl_hours": 24,       # 网页开着时，距上次抓取超过这么多小时就自动更新（0 = 关闭）
+    "browser_fallback": True,     # 遇强反爬挑战时自动启用本地浏览器回退
 }
 
 

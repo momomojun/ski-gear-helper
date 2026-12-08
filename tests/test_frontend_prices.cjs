@@ -66,3 +66,17 @@ test('an older infant MSRP is not inflated by another toddler offer', () => {
   assert.equal(run("offerMsrp({msrp:{None:99}}, {y:null,c:89})"), 89);
   assert.equal(run("offerMsrp({msrp:{None:145}}, {y:null,c:null})"), 145);
 });
+
+test('currency formatting, original currency badge, and region filtering', () => {
+  const run = page();
+  assert.equal(run("origBadge({oc:'EUR', op:149})").includes('€149'), true);
+  assert.equal(run("origBadge({oc:'USD', op:149})"), '');
+  assert.equal(run("regionOf('DE')"), 'EU');
+  assert.equal(run("regionOf('UK')"), 'EU');
+  assert.equal(run("regionOf('CA')"), 'CA');
+  assert.equal(run("regionOf('US')"), 'US');
+  run("S.meta = {fx: {rates: {CNY: 7.2, EUR: 0.9}}}; S.cur = 'CNY'");
+  assert.equal(run("usd(100)"), '¥720');
+  run("S.cur = 'USD'");
+  assert.equal(run("usd(100)"), '$100');
+});

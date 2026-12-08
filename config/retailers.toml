@@ -1633,7 +1633,7 @@ enabled = false # Cloudflare 403 / JavaScript 挑战拦截，无法直连抓取
 country = "US"
 currency = "USD"
 url = "https://www.powder7.com"
-adapter = "schema_org"
+adapter = "powder7"
 tier = "B"
 price_match = "科罗拉多著名双板专营店，提供丰富全新与Demo试滑雪板"
 
@@ -1975,12 +1975,12 @@ price_match = "欧洲最大滑雪与户外在线特卖商城，数万款单双�
 [[retailers]]
 id = "glisshop"
 name = "Glisshop"
-country = "FR"
-currency = "EUR"
+country = "UK"
+currency = "GBP"
 url = "https://www.glisshop.co.uk"
 adapter = "schema_org"
 tier = "european"
-price_match = "法国顶级滑雪运动与高山户外商城，纯正阿尔卑斯装备库"
+price_match = "法国顶级滑雪运动与高山户外商城（英国站，英镑标价），纯正阿尔卑斯装备库"
 
 [[retailers]]
 id = "sportconrad"

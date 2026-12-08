@@ -272,7 +272,7 @@ class OscarAdapter(Adapter):
             title=title,
             price=price,
             compare_at=compare,
-            currency="USD",
+            currency=self.resolve_currency(),
             vendor=vendor_from_slug(href, title),
             product_type=site_category(href),
             tags=flags,

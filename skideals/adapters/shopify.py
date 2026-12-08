@@ -95,7 +95,23 @@ class ShopifyAdapter(Adapter):
         self.store_meta: dict = {}
 
     # ------------------------------------------------------------------ 抓取
+    def _cache_get(self, key: str, expected_type: type):
+        fn = getattr(self.fetcher, "cache_get", None)
+        if not callable(fn):
+            return None
+        val = fn(self.base_url, key)
+        return val if isinstance(val, expected_type) else None
+
+    def _cache_set(self, key: str, val) -> None:
+        fn = getattr(self.fetcher, "cache_set", None)
+        if callable(fn):
+            fn(self.base_url, key, val)
+
     def _collection(self, handle: str) -> list[dict]:
+        cache_key = f"shopify_coll:{self.base_url}:{handle}"
+        cached = self._cache_get(cache_key, list)
+        if cached is not None:
+            return cached
         out: list[dict] = []
         try:
             for page in range(1, 81):
@@ -108,6 +124,10 @@ class ShopifyAdapter(Adapter):
                     break
         except RobotsDisallowed:
             # 部分品牌官网 (如 Altra) 的 robots.txt 允许根目录 /products.json 但屏蔽了 /collections/*/products.json
+            fb_key = f"shopify_all_products:{self.base_url}"
+            cached_all = self._cache_get(fb_key, list)
+            if cached_all is not None:
+                return cached_all
             self.log(f"[{self.rid}] /collections/{handle}/products.json 被 robots.txt 限制，回退到 /products.json")
             for page in range(1, 81):
                 try:
@@ -119,23 +139,57 @@ class ShopifyAdapter(Adapter):
                 out.extend(items)
                 if len(items) < 150:
                     break
+            if out:
+                self._cache_set(fb_key, out)
+        if out:
+            self._cache_set(cache_key, out)
         return out
 
     def _meta(self) -> dict:
+        cache_key = f"shopify_meta:{self.base_url}"
+        cached = self._cache_get(cache_key, dict)
+        if cached is not None:
+            return cached
         try:
-            return self.fetcher.get_json(f"{self.base_url}/meta.json")
+            meta = self.fetcher.get_json(f"{self.base_url}/meta.json")
         except BlockedError:
             raise
         except Exception:
-            return {}
+            meta = {}
+        self._cache_set(cache_key, meta)
+        return meta
+
+    def _detect_storefront_currency(self) -> str | None:
+        """当 meta.json 币种与配置不一致且未设 currency_override 时，检查店铺首页实际激活币种。"""
+        from ..currency import detect_html_currency
+        cache_key = f"shopify_html_cur:{self.base_url}"
+        cached = self._cache_get(cache_key, str)
+        if cached is not None:
+            return cached or None
+        cur = None
+        try:
+            html_text = self.fetcher.get_html(self.base_url + "/")
+            cur = detect_html_currency(html_text)
+        except Exception:
+            cur = None
+        self._cache_set(cache_key, cur or "")
+        return cur
 
     def fetch(self) -> Iterator[RawProduct]:
         self.store_meta = self._meta()
         # currency_override：欧洲品牌的一个 Shopify 店挂多个地区（atomic.com/en-us），/en-us 下的商品价格已经是美元，
         # 但 meta.json 仍然报店铺本币 EUR——这时以配置为准，否则美元价会被当成欧元换算
-        currency = self.cfg.get("currency_override") or self.store_meta.get("currency") or self.cfg.get("currency", "USD")
-        if currency != self.cfg.get("currency", "USD"):
-            self.log(f"[{self.rid}] 注意：店铺币种是 {currency}，配置写的是 {self.cfg.get('currency')}")
+        cfg_cur = self.cfg.get("currency", "USD")
+        meta_cur = self.store_meta.get("currency")
+        if self.cfg.get("currency_override"):
+            currency = self.cfg["currency_override"]
+        elif meta_cur and meta_cur != cfg_cur:
+            sf_cur = self._detect_storefront_currency()
+            currency = sf_cur or meta_cur
+            if currency != cfg_cur:
+                self.log(f"[{self.rid}] 注意：店铺币种是 {currency}（meta={meta_cur}），配置写的是 {cfg_cur}")
+        else:
+            currency = meta_cur or cfg_cur
 
         main = list(self.cfg.get("collections", []))
         hints: dict[str, dict] = self.cfg.get("hints", {})
@@ -185,7 +239,8 @@ class ShopifyAdapter(Adapter):
             return False
         if self.category != "ski":  # 其他分类：相信分类页，只排除明显属于别的分类的东西
             return self.wanted(title, ptype)
-        if NOT_SKI_RE.search(title) or (ptype and _EXCLUDED_TYPES.search(ptype)):
+        cleaned_ptype = re.sub(r"\bski\s*(?:&|/|and)\s*snowboard\b", " ", ptype, flags=re.I) if ptype else ""
+        if NOT_SKI_RE.search(title) or (cleaned_ptype and _EXCLUDED_TYPES.search(cleaned_ptype)):
             return False
         if self.cfg.get("strict"):  # 混杂分类（衣服+雪板）时要求明确是雪板
             return bool(re.search(r"\bskis?\b", title, re.I) or re.search(r"\bskis?\b", ptype, re.I))

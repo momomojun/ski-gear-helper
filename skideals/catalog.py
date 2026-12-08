@@ -70,7 +70,7 @@ def _load(conn, category: str):
 
 
 def _offer(row, rates, hist, retailers) -> dict:
-    cur = row["currency"] or "USD"
+    cur = (row["currency"] or "USD").upper()
     price = fx.to_usd(row["price"], cur, rates)
     cmp_ = fx.to_usd(row["compare_at"], cur, rates)
     cat = row["category"] or "ski"
@@ -87,6 +87,9 @@ def _offer(row, rates, hist, retailers) -> dict:
     h = hist.get(row["id"])
     o = {"id": row["id"], "r": row["retailer_id"], "p": price, "c": cmp_, "y": row["year"], "cd": row["condition"],
          "a": 1 if row["available"] else 0, "z": sizes, "u": row["url"]}
+    if cur != "USD" and row["price"] is not None:
+        o["oc"] = cur
+        o["op"] = round(float(row["price"]), 2)
     if row["prev_price"] and row["price_changed_at"]:
         days = (date.fromisoformat(db.today()) - datetime.fromisoformat(row["price_changed_at"]).date()).days
         if days <= 21:

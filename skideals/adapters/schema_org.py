@@ -1,11 +1,12 @@
 """通用 Schema.org JSON-LD 适配器。
 
-绝大多数现代独立电商（包括 BigCommerce、Magento 2、WooCommerce、自研 Next.js 等）
+绝大多数现代独立电商（包括 BigCommerce、Magento 2、WooCommerce、Shopware、自研 Next.js 等）
 均在 HTML 中注入 `<script type="application/ld+json">`（标准 Schema.org Product / AggregateOffer）。
 本适配器提供通用提取机制，支持：
 1. 列表页直接内嵌 ItemList / Product JSON-LD 的解析
-2. 分类页提取商品详情链接并抓取商品页 JSON-LD
-3. 提取品牌、现价、划线原价、尺码库存变体（SizeOption）、图片与在售状态
+2. 分类页 DOM 商品卡片直接提取（Sport Conrad、Glisshop 等）与自动分页抓取
+3. 分类页提取商品详情链接并抓取商品页 JSON-LD
+4. 自动识别多币种（priceCurrency / HTML meta / € £ C$ 等）与欧洲数字格式，绝不把欧元/英镑混成美元
 """
 from __future__ import annotations
 
@@ -13,13 +14,14 @@ import json
 import re
 from collections.abc import Iterator
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from selectolax.lexbor import LexborHTMLParser
 
+from ..currency import detect_currency_from_text, detect_html_currency, normalize_currency, parse_money, resolve_currency
 from ..models import RawProduct, SizeOption
 from ..normalize import known_brand
-from .base import NOT_SKI_RE, Adapter, parse_cm, to_float
+from .base import Adapter, parse_cm, to_float
 
 
 def extract_json_ld(html: str) -> list[dict]:
@@ -27,14 +29,12 @@ def extract_json_ld(html: str) -> list[dict]:
     tree = LexborHTMLParser(html)
     results: list[dict] = []
     for script in tree.css('script[type="application/ld+json"]'):
-        text = script.text() or ""
-        text = text.strip()
+        text = (script.text() or "").strip()
         if not text:
             continue
         try:
             data = json.loads(text)
         except Exception:
-            # 尝试修复少量未转义字符
             try:
                 cleaned = re.sub(r"[\x00-\x1f]+", " ", text)
                 data = json.loads(cleaned)
@@ -80,7 +80,7 @@ def _extract_brand(item: dict) -> str | None:
 
 def _is_in_stock(avail: Any) -> bool:
     if not avail:
-        return True  # 没写通常视为默认可售或按价格判断
+        return True
     s = str(avail).lower()
     return "instock" in s or "in_stock" in s or "limitedavailability" in s or "presale" in s
 
@@ -100,7 +100,58 @@ def _extract_image(item: dict) -> str | None:
     return None
 
 
-def parse_product_json(item: dict, base_url: str = "", category: str = "ski") -> RawProduct | None:
+def _spec_compare_price(offer: dict, cur_hint: str | None) -> float | None:
+    """仅从明确的原价/划线价 priceSpecification 提取 compare_at（绝不把 AggregateOffer.highPrice 当原价）。"""
+    spec = offer.get("priceSpecification")
+    specs = spec if isinstance(spec, list) else ([spec] if isinstance(spec, dict) else [])
+    for sp in specs:
+        if not isinstance(sp, dict):
+            continue
+        ptype = str(sp.get("priceType") or "").lower()
+        # 如果标明了 priceType（如 ListPrice / StrikethroughPrice / SRP），或者单值 priceSpecification
+        if not ptype or any(k in ptype for k in ("list", "strikethrough", "msrp", "srp", "regular", "original")):
+            val = to_float(sp.get("price"), currency_hint=cur_hint)
+            if val:
+                return val
+    return None
+
+
+def _offer_currency(offer: Any) -> str | None:
+    if isinstance(offer, dict):
+        c = normalize_currency(offer.get("priceCurrency"))
+        if c:
+            return c
+        spec = offer.get("priceSpecification")
+        if isinstance(spec, dict):
+            c = normalize_currency(spec.get("priceCurrency"))
+            if c:
+                return c
+        elif isinstance(spec, list):
+            for sp in spec:
+                if isinstance(sp, dict):
+                    c = normalize_currency(sp.get("priceCurrency"))
+                    if c:
+                        return c
+        sub = offer.get("offers")
+        if isinstance(sub, list):
+            for s in sub:
+                c = _offer_currency(s)
+                if c:
+                    return c
+    elif isinstance(offer, list):
+        for o in offer:
+            c = _offer_currency(o)
+            if c:
+                return c
+    return None
+
+
+def parse_product_json(
+    item: dict,
+    base_url: str = "",
+    category: str = "ski",
+    default_currency: str = "USD",
+) -> RawProduct | None:
     """将单个 Schema.org Product 字典解析为 RawProduct。"""
     if not is_product_type(item.get("@type")):
         return None
@@ -120,6 +171,16 @@ def parse_product_json(item: dict, base_url: str = "", category: str = "ski") ->
     description = item.get("description") or ""
 
     offers_data = item.get("offers")
+    has_variant = item.get("hasVariant")
+    detected_cur = _offer_currency(offers_data)
+    if not detected_cur and isinstance(has_variant, list):
+        for v in has_variant:
+            if isinstance(v, dict):
+                detected_cur = _offer_currency(v.get("offers"))
+                if detected_cur:
+                    break
+    currency = resolve_currency(detected_cur, default_currency)
+
     price: float | None = None
     compare_at: float | None = None
     available = True
@@ -127,46 +188,45 @@ def parse_product_json(item: dict, base_url: str = "", category: str = "ski") ->
 
     if isinstance(offers_data, dict):
         if is_product_type(offers_data.get("@type")):
-            # 嵌套了另一层商品
-            return parse_product_json(offers_data, base_url, category)
+            return parse_product_json(offers_data, base_url, category, default_currency=currency)
 
         sub_offers = offers_data.get("offers")
         if isinstance(sub_offers, list) and sub_offers:
-            sizes = _offers_to_sizes(sub_offers, category)
+            sizes = _offers_to_sizes(sub_offers, category, currency)
             sub_prices = [s.price for s in sizes if s.price is not None]
             if sub_prices:
                 price = min(sub_prices)
 
         if offers_data.get("@type") == "AggregateOffer":
-            agg_price = to_float(offers_data.get("lowPrice") or offers_data.get("price"))
+            agg_price = to_float(offers_data.get("lowPrice") or offers_data.get("price"), currency_hint=currency)
             if price is None or (agg_price and agg_price < price):
                 price = agg_price
-            high = to_float(offers_data.get("highPrice"))
-            if high and price and high > price + 0.009:
-                compare_at = high
+            # 注意：AggregateOffer.highPrice 是价格区间上限，不是 MSRP 原价；只有明确原价证据才赋值
+            spec_cmp = _spec_compare_price(offers_data, currency)
+            if spec_cmp and price and spec_cmp > price + 0.009:
+                compare_at = spec_cmp
         else:
             if price is None:
-                price = to_float(offers_data.get("price"))
+                price = to_float(offers_data.get("price"), currency_hint=currency)
             available = _is_in_stock(offers_data.get("availability"))
-            compare = to_float(offers_data.get("priceSpecification", {}).get("price") if isinstance(offers_data.get("priceSpecification"), dict) else None)
+            compare = _spec_compare_price(offers_data, currency)
             if compare and price and compare > price + 0.009:
                 compare_at = compare
 
     elif isinstance(offers_data, list):
-        sizes = _offers_to_sizes(offers_data, category)
+        sizes = _offers_to_sizes(offers_data, category, currency)
         valid_prices = [s.price for s in sizes if s.price]
         if valid_prices:
             price = min(valid_prices)
         else:
             for off in offers_data:
                 if isinstance(off, dict) and off.get("price"):
-                    p = to_float(off.get("price"))
+                    p = to_float(off.get("price"), currency_hint=currency)
                     if p:
                         price = min(price or p, p)
         available = any(s.available for s in sizes) if sizes else True
 
     # 支持 Schema.org ProductGroup (hasVariant: [Product, ...])
-    has_variant = item.get("hasVariant")
     if isinstance(has_variant, list) and has_variant:
         variant_sizes: list[SizeOption] = []
         variant_prices: list[float] = []
@@ -174,19 +234,20 @@ def parse_product_json(item: dict, base_url: str = "", category: str = "ski") ->
             if not isinstance(v, dict):
                 continue
             v_offers = v.get("offers")
+            v_cur = _offer_currency(v_offers) or currency
             v_price = None
             v_avail = True
             v_compare = None
             if isinstance(v_offers, dict):
-                v_price = to_float(v_offers.get("price"))
+                v_price = to_float(v_offers.get("price"), currency_hint=v_cur)
                 v_avail = _is_in_stock(v_offers.get("availability"))
-                v_comp = to_float(v_offers.get("priceSpecification", {}).get("price") if isinstance(v_offers.get("priceSpecification"), dict) else None)
+                v_comp = _spec_compare_price(v_offers, v_cur)
                 if v_comp and v_price and v_comp > v_price + 0.009:
                     v_compare = v_comp
             elif isinstance(v_offers, list) and v_offers:
                 for off in v_offers:
                     if isinstance(off, dict):
-                        p = to_float(off.get("price"))
+                        p = to_float(off.get("price"), currency_hint=v_cur)
                         if p:
                             v_price = min(v_price or p, p)
                         if "availability" in off:
@@ -228,12 +289,13 @@ def parse_product_json(item: dict, base_url: str = "", category: str = "ski") ->
         return None
 
     return RawProduct(
-        retailer_id="",  # 外部填入
+        retailer_id="",
         external_id=pid,
         title=title,
         url=url or base_url,
         price=price,
         compare_at=compare_at,
+        currency=currency,
         available=available,
         image=image,
         vendor=vendor,
@@ -243,12 +305,13 @@ def parse_product_json(item: dict, base_url: str = "", category: str = "ski") ->
     )
 
 
-def _offers_to_sizes(offers: list, category: str) -> list[SizeOption]:
+def _offers_to_sizes(offers: list, category: str, cur_hint: str | None = None) -> list[SizeOption]:
     sizes: list[SizeOption] = []
     for off in offers:
         if not isinstance(off, dict):
             continue
-        p = to_float(off.get("price"))
+        off_cur = normalize_currency(off.get("priceCurrency")) or cur_hint
+        p = to_float(off.get("price"), currency_hint=off_cur)
         avail = _is_in_stock(off.get("availability"))
         label = ""
         item_offered = off.get("itemOffered")
@@ -271,9 +334,16 @@ def _offers_to_sizes(offers: list, category: str) -> list[SizeOption]:
     return sizes
 
 
-def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id: str) -> list[RawProduct]:
+def extract_cards_from_html(
+    html: str,
+    base_url: str,
+    category: str,
+    retailer_id: str,
+    default_currency: str = "USD",
+) -> list[RawProduct]:
     """从分类页 DOM 商品卡片提取结构化商品数据 (支持 Sport Conrad、Glisshop 等独立站)。"""
     tree = LexborHTMLParser(html)
+    page_cur = detect_html_currency(html)
     products: list[RawProduct] = []
 
     # 1. Sport Conrad 风格: div.product-card
@@ -284,7 +354,9 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
             title = inputs.get("bit-gtag-name") or inputs.get("product-name")
             if not title:
                 continue
-            price = to_float(inputs.get("bit-gtag-price"))
+            card_text = c.text() or ""
+            card_cur = resolve_currency(detect_currency_from_text(card_text) or page_cur, default_currency)
+            price = parse_money(inputs.get("bit-gtag-price"), currency_hint=card_cur)
             if price is None:
                 continue
             vendor = inputs.get("bit-gtag-brand")
@@ -294,11 +366,10 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
             img = c.css_first("img")
             image = (img.attributes.get("src") or img.attributes.get("data-src")) if img else None
 
-            # 提取原价 (MSRP €xxx)
             compare_at = None
-            msrp_m = re.search(r"MSRP\s*€?\s*([\d,.]+)", c.text() or "")
+            msrp_m = re.search(r"(?:MSRP|UVP|RRP)\s*[€£$]?\s*([\d.,]+)", card_text, re.I)
             if msrp_m:
-                val = to_float(msrp_m.group(1).replace(",", "."))
+                val = parse_money(msrp_m.group(1), currency_hint=card_cur)
                 if val and val > price + 0.009:
                     compare_at = val
 
@@ -309,6 +380,7 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
                 url=p_url,
                 price=price,
                 compare_at=compare_at,
+                currency=card_cur,
                 available=True,
                 image=image,
                 vendor=vendor,
@@ -330,21 +402,24 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
                 image = img.attributes.get("data-lazy") or None
 
             price_el = it.css_first(".price-value") or it.css_first(".c-price")
-            price = None
-            if price_el:
-                price = to_float(re.sub(r"[^\d.]", "", price_el.text() or ""))
+            price_txt = price_el.text() if price_el else ""
+            item_text = it.text() or ""
+            card_cur = resolve_currency(
+                detect_currency_from_text(price_txt) or detect_currency_from_text(item_text) or page_cur,
+                default_currency,
+            )
+            price = parse_money(price_txt, currency_hint=card_cur) if price_el else None
             if price is None:
                 continue
 
-            # 原价 / MSRP
             compare_at = None
-            msrp_m = re.search(r"Recommended price\s*[^\d]*([\d.]+)", it.text() or "")
+            msrp_m = re.search(r"Recommended price\s*[^\d]*([\d.,]+)", item_text, re.I)
             if msrp_m:
-                val = to_float(msrp_m.group(1))
+                val = parse_money(msrp_m.group(1), currency_hint=card_cur)
                 if val and val > price + 0.009:
                     compare_at = val
 
-            lines = [line.strip() for line in (it.text() or "").splitlines() if line.strip()]
+            lines = [line.strip() for line in item_text.splitlines() if line.strip()]
             vendor = None
             title = None
             for idx, line in enumerate(lines):
@@ -380,6 +455,7 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
                 url=p_url,
                 price=price,
                 compare_at=compare_at,
+                currency=card_cur,
                 available=True,
                 image=image,
                 vendor=vendor,
@@ -392,92 +468,154 @@ def extract_cards_from_html(html: str, base_url: str, category: str, retailer_id
     return []
 
 
+def _find_next_page(tree: LexborHTMLParser, current_url: str, page_num: int) -> str | None:
+    """从分页栏寻找下一页 URL（支持 link[rel=next]、Sport Conrad ?p=N、Glisshop ?pageNumber-X=N）。"""
+    nxt = tree.css_first('link[rel="next"][href], a[rel="next"][href]')
+    if nxt is not None:
+        href = nxt.attributes.get("href")
+        if href and href != "#":
+            return urljoin(current_url, href)
+
+    target = page_num + 1
+    candidates: list[str] = []
+    for a in tree.css(".pagination a[href], nav[aria-label*='pag' i] a[href], a[href*='p='], a[href*='pageNumber-']"):
+        href = (a.attributes.get("href") or "").strip()
+        if not href or href.startswith("#") or "javascript:" in href.lower():
+            continue
+        if re.search(rf"(?:[?&](?:p|page|pageNumber-\d+))={target}(?:&|$)", href):
+            candidates.append(urljoin(current_url, href))
+    if candidates:
+        return candidates[0]
+    return None
+
+
 class SchemaOrgAdapter(Adapter):
-    """通用 Schema.org 适配器。支持从分类页和商品页抽取结构化数据。"""
+    """通用 Schema.org 适配器。支持从分类页、DOM 卡片及分页抽取结构化数据。"""
     platform = "schema_org"
 
     def fetch(self) -> Iterator[RawProduct]:
-        # 当前实现只读取配置入口，没有验证分类分页是否穷尽。
-        self.mark_incomplete("仅覆盖配置入口，未验证完整分页")
         pages = self.cfg.get("pages") or self.cfg.get("categories") or [self.cfg.get("path") or ""]
         if isinstance(pages, str):
             pages = [pages]
 
+        max_pages = int(self.cfg.get("max_pages", 30))
+        default_cur = self.resolve_currency()
+        seen_keys: set[tuple[str, str]] = set()
+        any_truncated = False
+
         for p in pages:
             path = p.get("path") if isinstance(p, dict) else str(p)
-            url = urljoin(self.base_url + "/", path.lstrip("/"))
-            try:
-                html = self.fetcher.get_html(url)
-            except Exception as e:
-                self.record_fetch_error(e)
-                continue
+            page_url = urljoin(self.base_url + "/", path.lstrip("/"))
+            page_num = 1
+            visited_urls: set[str] = set()
 
-            # 1. 尝试直接从分类页寻找 Product JSON-LD
-            items = extract_json_ld(html)
-            found_count = 0
-            for item in items:
-                # 检查 ItemList
-                if item.get("@type") == "ItemList" and isinstance(item.get("itemListElement"), list):
-                    for elem in item["itemListElement"]:
-                        target = elem.get("item") if isinstance(elem, dict) else None
-                        if isinstance(target, dict):
-                            raw = parse_product_json(target, self.base_url, self.category)
-                            if raw and self.wanted(raw.title):
+            while page_url and page_url not in visited_urls and page_num <= max_pages:
+                visited_urls.add(page_url)
+                try:
+                    html = self.fetcher.get_html(page_url)
+                except Exception as e:
+                    self.record_fetch_error(e)
+                    break
+
+                page_cur = self.resolve_currency(detect_html_currency(html) or default_cur)
+                tree = LexborHTMLParser(html)
+
+                # 1. 尝试直接从分类页寻找 Product JSON-LD
+                items = extract_json_ld(html)
+                found_count = 0
+                for item in items:
+                    if item.get("@type") == "ItemList" and isinstance(item.get("itemListElement"), list):
+                        for elem in item["itemListElement"]:
+                            target = elem.get("item") if isinstance(elem, dict) else None
+                            if isinstance(target, dict):
+                                raw = parse_product_json(target, self.base_url, self.category, default_currency=page_cur)
+                                if raw and self.wanted(raw.title):
+                                    key = (raw.external_id, raw.url)
+                                    if key not in seen_keys:
+                                        seen_keys.add(key)
+                                        raw.retailer_id = self.rid
+                                        yield raw
+                                        found_count += 1
+                    elif is_product_type(item.get("@type")):
+                        raw = parse_product_json(item, self.base_url, self.category, default_currency=page_cur)
+                        if raw and self.wanted(raw.title):
+                            key = (raw.external_id, raw.url)
+                            if key not in seen_keys:
+                                seen_keys.add(key)
                                 raw.retailer_id = self.rid
                                 yield raw
                                 found_count += 1
-                elif is_product_type(item.get("@type")):
-                    raw = parse_product_json(item, self.base_url, self.category)
-                    if raw and self.wanted(raw.title):
-                        raw.retailer_id = self.rid
-                        yield raw
-                        found_count += 1
 
-            if found_count > 0:
-                self.log(f"[{self.rid}/{self.category}] {path}: 从列表页提取到 {found_count} 个商品")
-                continue
-
-            # 1.5 尝试从分类页 DOM 商品卡片直接解析
-            card_items = extract_cards_from_html(html, self.base_url, self.category, self.rid)
-            found_cards = 0
-            for raw in card_items:
-                if self.wanted(raw.title):
-                    yield raw
-                    found_cards += 1
-            if found_cards > 0:
-                self.log(f"[{self.rid}/{self.category}] {path}: 从页面商品卡片提取到 {found_cards} 个商品")
-                continue
-
-            # 2. 如果列表页未内嵌，解析商品卡片链接并抓取商品页
-            tree = LexborHTMLParser(html)
-            pdp_links = set()
-            for a in tree.css("a[href]"):
-                href = a.attributes.get("href") or ""
-                full = urljoin(url, href)
-                if self._is_product_url(full):
-                    pdp_links.add(full)
-
-            max_items = int(self.cfg.get("max_items_per_cat", 40))
-            if len(pdp_links) > max_items:
-                self.mark_incomplete(f"达到商品详情预算 {max_items}")
-            fetched = 0
-            for link in sorted(pdp_links)[:max_items]:
-                try:
-                    pdp_html = self.fetcher.get_html(link)
-                except Exception as e:
-                    self.record_fetch_error(e)
+                if found_count > 0:
+                    self.log(f"[{self.rid}/{self.category}] {path} p{page_num}: 从列表页提取到 {found_count} 个商品")
+                    nxt = _find_next_page(tree, page_url, page_num)
+                    if nxt and page_num >= max_pages:
+                        any_truncated = True
+                        self.mark_incomplete(f"达到分类分页预算 {max_pages}")
+                        break
+                    page_url = nxt
+                    page_num += 1
                     continue
-                for item in extract_json_ld(pdp_html):
-                    if is_product_type(item.get("@type")):
-                        raw = parse_product_json(item, link, self.category)
-                        if raw and self.wanted(raw.title):
-                            raw.retailer_id = self.rid
-                            raw.url = link
-                            yield raw
-                            fetched += 1
-                            break
 
-            self.log(f"[{self.rid}/{self.category}] {path}: 抓取商品页完成，获得 {fetched} 个商品")
+                # 1.5 尝试从分类页 DOM 商品卡片直接解析
+                card_items = extract_cards_from_html(html, self.base_url, self.category, self.rid, default_currency=page_cur)
+                found_cards = 0
+                for raw in card_items:
+                    if self.wanted(raw.title):
+                        key = (raw.external_id, raw.url)
+                        if key not in seen_keys:
+                            seen_keys.add(key)
+                            yield raw
+                            found_cards += 1
+                if found_cards > 0:
+                    self.log(f"[{self.rid}/{self.category}] {path} p{page_num}: 从页面商品卡片提取到 {found_cards} 个商品")
+                    nxt = _find_next_page(tree, page_url, page_num)
+                    if nxt and page_num >= max_pages:
+                        any_truncated = True
+                        self.mark_incomplete(f"达到分类分页预算 {max_pages}")
+                        break
+                    page_url = nxt
+                    page_num += 1
+                    continue
+
+                # 2. 如果列表页未内嵌，解析商品卡片链接并抓取商品页
+                pdp_links = set()
+                for a in tree.css("a[href]"):
+                    href = a.attributes.get("href") or ""
+                    full = urljoin(page_url, href)
+                    if urlsplit(full).netloc == urlsplit(self.base_url).netloc and self._is_product_url(full):
+                        pdp_links.add(full)
+
+                max_items = int(self.cfg.get("max_items_per_cat", 40))
+                if len(pdp_links) > max_items:
+                    any_truncated = True
+                    self.mark_incomplete(f"达到商品详情预算 {max_items}")
+                fetched = 0
+                for link in sorted(pdp_links)[:max_items]:
+                    try:
+                        pdp_html = self.fetcher.get_html(link)
+                    except Exception as e:
+                        self.record_fetch_error(e)
+                        continue
+                    pdp_cur = self.resolve_currency(detect_html_currency(pdp_html) or page_cur)
+                    for item in extract_json_ld(pdp_html):
+                        if is_product_type(item.get("@type")):
+                            raw = parse_product_json(item, link, self.category, default_currency=pdp_cur)
+                            if raw and self.wanted(raw.title):
+                                key = (raw.external_id, link)
+                                if key not in seen_keys:
+                                    seen_keys.add(key)
+                                    raw.retailer_id = self.rid
+                                    raw.url = link
+                                    yield raw
+                                    fetched += 1
+                                break
+
+                self.log(f"[{self.rid}/{self.category}] {path}: 抓取商品页完成，获得 {fetched} 个商品")
+                break
+
+        if not seen_keys and not any_truncated and not self.fetch_errors:
+            self.mark_incomplete("未解析到有效商品")
 
     def _is_product_url(self, url: str) -> bool:
         """初筛是否为商品详情页链接。"""

@@ -910,8 +910,42 @@ details[open] summary::before { transform: rotate(45deg); }
   .rv { opacity: 1; transform: none; }
 }
 
+/* ---------------------------------------------------------------- 币种切换 / 原币标记 / 型号对比 / 抓取出错筛选 */
+.cur-sel { height: 34px; padding: 0 26px 0 11px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); font: 650 12.5px var(--font-d); cursor: pointer; }
+.orig-cur { display: inline-flex; align-items: center; gap: 3px; font: 600 11px var(--font-d); color: var(--ink-3);
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; margin-left: 4px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cmp-btn { position: absolute; right: 10px; bottom: 10px; z-index: 3; height: 26px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px); color: var(--ink-2); font: 600 11.5px var(--font-d); cursor: pointer;
+  opacity: 0; transition: opacity .18s var(--ease), background .18s, color .18s; }
+.card:hover .cmp-btn, .card:focus-within .cmp-btn, .cmp-btn.on { opacity: 1; }
+.cmp-btn.on { background: var(--sky); border-color: var(--sky); color: #fff; }
+.cmp-bar { position: fixed; left: 50%; bottom: 18px; z-index: 45; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: calc(100% - 28px);
+  padding: 10px 14px; border-radius: var(--r-lg); background: var(--sel); color: var(--sel-ink);
+  box-shadow: var(--shadow-3); font-size: 13px; }
+.cmp-pills { display: flex; flex-wrap: wrap; gap: 6px; max-width: 60vw; }
+.cmp-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(255,255,255,.14); color: inherit; font-size: 12px; max-width: 210px; }
+.cmp-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmp-pill button { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; opacity: .8; }
+.cmp-pill button:hover { opacity: 1; }
+.cmp-table th { width: 110px; color: var(--ink-3); font-weight: 600; text-align: left; }
+.cmp-table td { vertical-align: top; min-width: 160px; }
+.cp-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.cp-stats span { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--bg-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.st-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.btn-xs { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 999px; }
+@media (max-width: 900px) {
+  .cmp-bar { bottom: calc(86px + env(safe-area-inset-bottom)); }
+  .cmp-btn { opacity: 1; }
+}
+
 /* ---------------------------------------------------------------- 在线只读版：需要本地服务器的按钮和表单都藏起来 */
-html.static #btn-crawl, html.static [data-act="crawl"], html.static [data-act="jp-refresh"],
+html.static #btn-crawl, html.static [data-act="crawl"], html.static [data-act="crawl-failed"],
+html.static [data-act="crawl-one"], html.static [data-act="jp-refresh"],
 html.static [data-act="watch-open"], html.static [data-act="watch-del"], html.static [data-act="recheck"],
 html.static .intl-manual, html.static #checker, html.static .check-items, html.static #g-settings,
 html.static [data-nav="watch"] { display: none !important; }

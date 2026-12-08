@@ -4252,17 +4252,18 @@ pages = ["/ski-wax-tools"]
 pages = ["/accessories"]
 
 [powder7.ski]
-pages = ["/skis/"]
+pages = ["/all-mens-skis"] # public feed includes men's, women's and junior skis
+max_detail_pages = 60
 [powder7.boot]
-pages = ["/ski-boots/"]
+pages = ["/all-mens-ski-boots"]
 [powder7.binding]
-pages = ["/ski-bindings/"]
+pages = ["/all-ski-bindings"]
 [powder7.pole]
-pages = ["/ski-poles/"]
+pages = ["/all-ski-poles"]
 [powder7.skin]
-pages = ["/climbing-skins/"]
+pages = ["/all-climbing-skins"]
 [powder7.bag]
-pages = ["/ski-bags/"]
+pages = ["/all-ski-bags", "/all-ski-boot-bags"]
 
 [basinsports.ski]
 collections = ["skis"]
@@ -4575,6 +4576,7 @@ categories = [
     "/backpacks-bags/outdoor-packs/backpacking-packs",
 ]
 [osprey.bag]
+enabled = false
 categories = [
     "/backpacks-bags/travel-packs-bags/travel-duffels",
 ]
@@ -4592,6 +4594,7 @@ categories = [{ path = "/us/en/products/men/pants", gender = "men" }, { path = "
 [norrona.midlayer]
 categories = [{ path = "/us/en/products/men/jackets", gender = "men" }, { path = "/us/en/products/women/jackets", gender = "women" }]
 [norrona.baselayer]
+enabled = false
 categories = [{ path = "/us/en/products/men/jackets", gender = "men" }, { path = "/us/en/products/women/jackets", gender = "women" }]
 
 [merrell.ski]
@@ -4713,17 +4716,17 @@ categories = ["/ski/bindings/"]
 [glisshop.pole]
 categories = ["/ski/poles/"]
 [glisshop.helmet]
-categories = ["/ski-gear/helmets"]
+categories = ["/accessories/helmet/"]
 [glisshop.goggle]
-categories = ["/ski-gear/goggles"]
+categories = ["/accessories/goggles/"]
 [glisshop.jacket]
-categories = [{ path = "/clothing/ski-jackets/men", gender = "men" }, { path = "/clothing/ski-jackets/women", gender = "women" }]
+categories = [{ path = "/clothing/ski-jackets/men/", gender = "men" }, { path = "/clothing/ski-jackets/women/", gender = "women" }]
 [glisshop.pants]
-categories = [{ path = "/clothing/ski-pants/men", gender = "men" }, { path = "/clothing/ski-pants/women", gender = "women" }]
+categories = [{ path = "/clothing/ski-pants/men/", gender = "men" }, { path = "/clothing/ski-pants/women/", gender = "women" }]
 [glisshop.avalanche]
-categories = ["/safety/avalanche-transceivers-shovels-probes"]
+categories = ["/accessories/avalanche-airbags/"]
 [glisshop.backpack]
-categories = ["/ski-gear/backpacks"]
+categories = ["/accessories/backpack/ski/"]
 
 [sportconrad.ski]
 categories = ["/en/ski/alpine-skiing/alpine-skis/"]

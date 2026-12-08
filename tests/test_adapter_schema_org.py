@@ -113,7 +113,8 @@ def test_parse_product_aggregate_offers():
     assert raw.title == "Blizzard Rustler 9 Skis 2026"
     assert raw.vendor == "Blizzard"
     assert raw.price == 449.95
-    assert raw.compare_at == 699.95
+    assert raw.compare_at is None   # AggregateOffer.highPrice 是价格区间上限，不是 MSRP 原价
+    assert raw.currency == "USD"
     assert raw.image == "https://example.com/images/rustler9.jpg"
     assert len(raw.sizes) == 3
     # Check 172cm size
@@ -186,6 +187,7 @@ def test_extract_cards_sportconrad():
     assert p.vendor == "Atomic"
     assert p.price == 149.0
     assert p.compare_at == 229.95
+    assert p.currency == "EUR"
     assert p.url == "https://www.sport-conrad.com/en/products/atomic-redster-j2"
 
 
@@ -214,6 +216,7 @@ def test_extract_cards_glisshop():
     assert "Arcade 84" in p.title
     assert p.price == 316.71
     assert p.compare_at == 501.51
+    assert p.currency == "GBP"
     assert p.image == "https://example.com/arcade84.jpg"
     assert len(p.sizes) == 2
     assert p.sizes[0].cm == 152

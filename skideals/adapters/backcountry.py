@@ -20,6 +20,7 @@ from urllib.parse import urljoin
 
 from selectolax.lexbor import LexborHTMLParser
 
+from ..currency import detect_html_currency, normalize_currency, resolve_currency
 from ..models import RawProduct, SizeOption
 from .base import NOT_SKI_RE, Adapter, parse_cm, to_float
 from .schema_org import extract_json_ld, is_product_type, parse_product_json
@@ -67,7 +68,7 @@ def parse_next_data(html: str) -> dict | None:
         return None
 
 
-def extract_products_from_next_data(data: dict, base_url: str, category: str) -> list[RawProduct]:
+def extract_products_from_next_data(data: dict, base_url: str, category: str, default_currency: str = "USD") -> list[RawProduct]:
     """从 __NEXT_DATA__ 的 props.pageProps 递归寻找商品列表。"""
     products: list[RawProduct] = []
 
@@ -77,7 +78,7 @@ def extract_products_from_next_data(data: dict, base_url: str, category: str) ->
                 if k in ("products", "items", "results") and isinstance(v, list) and v:
                     if isinstance(v[0], dict) and ("title" in v[0] or "name" in v[0]):
                         for raw_p in v:
-                            p = _parse_single_next_product(raw_p, base_url, category)
+                            p = _parse_single_next_product(raw_p, base_url, category, default_currency=default_currency)
                             if p:
                                 products.append(p)
                         return
@@ -86,14 +87,14 @@ def extract_products_from_next_data(data: dict, base_url: str, category: str) ->
                         for edge in v:
                             node = edge.get("node")
                             if isinstance(node, dict):
-                                p = _parse_single_next_product(node, base_url, category)
+                                p = _parse_single_next_product(node, base_url, category, default_currency=default_currency)
                                 if p:
                                     products.append(p)
                         return
                 elif k == "productListDataMap" and isinstance(v, dict) and v:
                     for raw_p in v.values():
                         if isinstance(raw_p, dict):
-                            p = _parse_single_next_product(raw_p, base_url, category)
+                            p = _parse_single_next_product(raw_p, base_url, category, default_currency=default_currency)
                             if p:
                                 products.append(p)
                     if products:
@@ -107,7 +108,7 @@ def extract_products_from_next_data(data: dict, base_url: str, category: str) ->
     return products
 
 
-def _parse_single_next_product(p: dict, base_url: str, category: str) -> RawProduct | None:
+def _parse_single_next_product(p: dict, base_url: str, category: str, default_currency: str = "USD") -> RawProduct | None:
     title = p.get("title") or p.get("name")
     if not title or not isinstance(title, str):
         return None
@@ -211,6 +212,7 @@ def _parse_single_next_product(p: dict, base_url: str, category: str) -> RawProd
         title=title,
         price=price,
         compare_at=compare_at,
+        currency=resolve_currency(normalize_currency(p.get("currency") or (price_obj.get("currency") if isinstance(price_obj, dict) else None)), default_currency),
         available=avail,
         image=image_url,
         vendor=vendor,
@@ -245,12 +247,13 @@ class BackcountryAdapter(Adapter):
                     self.record_fetch_error(e)
                     break
 
+                page_cur = self.resolve_currency(detect_html_currency(html))
                 batch_products: list[RawProduct] = []
 
                 # 1. 优先提取 __NEXT_DATA__
                 next_data = parse_next_data(html)
                 if next_data:
-                    batch_products = extract_products_from_next_data(next_data, self.base_url, self.category)
+                    batch_products = extract_products_from_next_data(next_data, self.base_url, self.category, default_currency=page_cur)
 
                 # 2. Schema.org 兜底
                 if not batch_products:
@@ -259,11 +262,11 @@ class BackcountryAdapter(Adapter):
                             for elem in obj["itemListElement"]:
                                 tgt = elem.get("item") if isinstance(elem, dict) else None
                                 if isinstance(tgt, dict):
-                                    p = parse_product_json(tgt, self.base_url, self.category)
+                                    p = parse_product_json(tgt, self.base_url, self.category, default_currency=page_cur)
                                     if p:
                                         batch_products.append(p)
                         elif is_product_type(obj.get("@type")):
-                            p = parse_product_json(obj, self.base_url, self.category)
+                            p = parse_product_json(obj, self.base_url, self.category, default_currency=page_cur)
                             if p:
                                 batch_products.append(p)
 

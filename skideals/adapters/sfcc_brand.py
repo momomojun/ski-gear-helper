@@ -297,7 +297,7 @@ class SFCCBrandAdapter(SFCCAdapter):
             title=title,
             price=price,
             compare_at=compare_at,
-            currency="USD",
+            currency=self.resolve_currency(),
             vendor=brand,
             product_type=t["ptype"],
             tags=[x for x in (t["ptype"], t["season"] and f"season {t['season']}") if x],
