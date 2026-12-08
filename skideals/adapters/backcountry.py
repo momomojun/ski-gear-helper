@@ -77,20 +77,24 @@ def extract_products_from_next_data(data: dict, base_url: str, category: str, de
             for k, v in obj.items():
                 if k in ("products", "items", "results") and isinstance(v, list) and v:
                     if isinstance(v[0], dict) and ("title" in v[0] or "name" in v[0]):
+                        before = len(products)
                         for raw_p in v:
                             p = _parse_single_next_product(raw_p, base_url, category, default_currency=default_currency)
                             if p:
                                 products.append(p)
-                        return
+                        if len(products) > before:
+                            return
                 elif k == "edges" and isinstance(v, list) and v:
                     if isinstance(v[0], dict) and isinstance(v[0].get("node"), dict):
+                        before = len(products)
                         for edge in v:
                             node = edge.get("node")
                             if isinstance(node, dict):
                                 p = _parse_single_next_product(node, base_url, category, default_currency=default_currency)
                                 if p:
                                     products.append(p)
-                        return
+                        if len(products) > before:
+                            return
                 elif k == "productListDataMap" and isinstance(v, dict) and v:
                     for raw_p in v.values():
                         if isinstance(raw_p, dict):
@@ -190,7 +194,7 @@ def _parse_single_next_product(p: dict, base_url: str, category: str, default_cu
             sizes.append(SizeOption(label=lbl or None, available=v_avail, cm=cm, price=v_price))
 
     if price is None and sizes:
-        valid = [s.price for s in sizes if s.price]
+        valid = [s.price for s in sizes if s.available and s.price] or [s.price for s in sizes if s.price]
         if valid:
             price = min(valid)
 

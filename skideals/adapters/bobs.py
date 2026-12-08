@@ -62,6 +62,8 @@ class BobsAdapter(Adapter):
                             live = [o for o in verified if o['availability'].rsplit('/', 1)[-1] in ('InStock', 'LimitedAvailability')]
                             if verified:
                                 raw.price = min(to_float(o['price']) for o in live or verified)
+                                if raw.compare_at and raw.compare_at <= raw.price:
+                                    raw.compare_at = None
                                 raw.available = bool(live)
                                 brand = obj.get('brand')
                                 raw.vendor = brand.get('name') if isinstance(brand, dict) else brand

@@ -97,8 +97,10 @@ class OutdoorBrandAdapter(Adapter):
                         if p:
                             products.append(p)
 
-            # 2. 如果列表页未内嵌完整商品数据，按顺序优先抓取 ItemList 链接，其次补充页面商品链接
-            if not products:
+            eligible = [p for p in products if self.wanted(p.title)]
+
+            # 2. 如果列表页未内嵌符合条件的数据，按顺序优先抓取 ItemList 链接，其次补充页面商品链接
+            if not eligible:
                 ordered_links: list[str] = []
                 seen_in_cat: set[str] = set()
                 for link in pdp_from_list:
@@ -148,15 +150,14 @@ class OutdoorBrandAdapter(Adapter):
 
             # 3. 产出列表页直接提取的结果
             count = 0
-            for p in products:
-                if self.wanted(p.title):
-                    p.retailer_id = self.rid
-                    if gender_hint and not p.gender_hint:
-                        p.gender_hint = gender_hint
-                    if brand_name and not p.vendor:
-                        p.vendor = brand_name
-                    yield p
-                    count += 1
+            for p in eligible:
+                p.retailer_id = self.rid
+                if gender_hint and not p.gender_hint:
+                    p.gender_hint = gender_hint
+                if brand_name and not p.vendor:
+                    p.vendor = brand_name
+                yield p
+                count += 1
             self.log(f"[{self.rid}/{self.category}] {path}: 列表页直接产出 {count} 个商品")
 
     def _is_brand_pdp(self, url: str) -> bool:

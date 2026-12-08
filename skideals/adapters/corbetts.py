@@ -39,7 +39,7 @@ def parse_product(p, category, currency):
                                 color=next((str(v['value']) for v in group if 'color' in v.get('option', '').lower()), None)))
     live = [s for s in sizes if s.available]
     cheapest = min(live or sizes, key=lambda s: s.price) if sizes else None
-    price = cheapest.price if cheapest else to_float(p.get('price'))
+    price = cheapest.price if cheapest else (None if variants else to_float(p.get('price')))
     if price is None:
         return None
     msrp = cheapest.compare_at if cheapest else to_float(p.get('msrp'))

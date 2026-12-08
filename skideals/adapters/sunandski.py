@@ -48,6 +48,7 @@ PRICE_PAGES = ("/shop/category/snow-25",)
 MAX_PRICE_PAGES = 200
 _PRICE_CACHE: dict[str, dict[str, tuple]] = {}
 _PRICE_BLOCKED: set[str] = set()   # 这一轮价格页已被拦截的网站：不再请求
+_PRICE_PARTIAL: set[str] = set()   # 这一轮价格页仅抓到部分页（其余分类沿用时也应标记未抓全）
 
 
 def parse_price_cards(html: str) -> tuple[dict[str, tuple], int]:
@@ -247,9 +248,13 @@ class SunAndSkiAdapter(Adapter):
         import time
         if self.base_url in _PRICE_BLOCKED:
             if self.base_url in _PRICE_CACHE and _PRICE_CACHE[self.base_url]:
+                if self.base_url in _PRICE_PARTIAL:
+                    self.mark_incomplete("价格页部分被拦截，部分商品可能缺少价格")
                 return _PRICE_CACHE[self.base_url]
             raise BlockedError(self.base_url, None, "价格页这一轮已被拦截，不再请求")
         if self.base_url in _PRICE_CACHE:
+            if self.base_url in _PRICE_PARTIAL:
+                self.mark_incomplete("价格页部分被拦截，部分商品可能缺少价格")
             return _PRICE_CACHE[self.base_url]
         prices: dict[str, tuple] = {}
         for path in self.cfg.get("price_pages") or PRICE_PAGES:
@@ -265,6 +270,8 @@ class SunAndSkiAdapter(Adapter):
                 except (BlockedError, FetchError) as e:
                     _PRICE_BLOCKED.add(self.base_url)
                     if prices:
+                        _PRICE_PARTIAL.add(self.base_url)
+                        self.mark_incomplete("价格页部分被拦截，部分商品可能缺少价格")
                         self.log(f"[{self.rid}] 价格页第 {page} 页遇阻（{e}），停止后续翻页，已保留前 {len(prices)} 个商品价格")
                         break
                     self.log(f"[{self.rid}] 价格页第 {page} 页失败，这一轮停止抓 Sun & Ski：{e}")

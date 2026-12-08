@@ -304,3 +304,76 @@ def test_crawl_one_marks_shared_category_ok_when_moved_into(tmp_path, monkeypatc
     assert cats["helmet"]["status"] == "ok"
     assert cats["goggle"]["status"] == "ok"
     assert "并入" in cats["goggle"]["msg"]
+
+
+def test_coderabbit_validated_fixes():
+    import sqlite3
+    import tomllib
+    from skideals.adapters.schema_org import parse_product_json, _find_next_page
+    from skideals.adapters.backcountry import _parse_single_next_product
+    from skideals.adapters.corbetts import parse_product as parse_corbetts
+    from skideals.discover import to_woocommerce_toml
+    from skideals import turso
+    from selectolax.lexbor import LexborHTMLParser
+
+    # 1. 缺货尺码的低价不能把有货商品拉低成“在售最低价”
+    prod_so = {
+        "@type": "Product",
+        "name": "Test Skis",
+        "offers": [
+            {"@type": "Offer", "name": "170", "price": "300", "availability": "https://schema.org/OutOfStock"},
+            {"@type": "Offer", "name": "180", "price": "500", "availability": "https://schema.org/InStock"},
+        ],
+    }
+    raw_so = parse_product_json(prod_so, "https://shop.test", "ski")
+    assert raw_so is not None and raw_so.price == 500.0 and raw_so.available is True
+
+    raw_bc = _parse_single_next_product({
+        "id": "bc1",
+        "title": "BC Test Skis",
+        "variants": [
+            {"size": "170", "price": 300, "inStock": False},
+            {"size": "180", "price": 500, "inStock": True},
+        ],
+    }, "https://bc.test", "ski")
+    assert raw_bc is not None and raw_bc.price == 500.0 and raw_bc.available is True
+
+    # 2. _find_next_page 不跳出同域名
+    tree = LexborHTMLParser('<link rel="next" href="https://evil.test/p2"><div class="pagination"><a href="/skis?p=2">2</a></div>')
+    assert _find_next_page(tree, "https://shop.test/skis", 1) == "https://shop.test/skis?p=2"
+
+    # 3. Corbetts 所有变体都被过滤时不回退到含套装的顶层价格
+    assert parse_corbetts({
+        "uid": "c1",
+        "name": "Armada ARV 96 Skis",
+        "url": "/p/arv-96",
+        "price": 799.0,
+        "child_sku_options": [
+            {"id": 1, "option": "Select a Binding", "value": "Ski Only", "price": 599.0, "product_option_id": 1, "option_value_id": 1},
+            {"id": 2, "option": "Select a Binding", "value": "Look Pivot", "price": 799.0, "inventory_level": 2, "product_option_id": 1, "option_value_id": 2},
+            {"id": 2, "option": "Size", "value": "170", "price": 799.0, "inventory_level": 2, "product_option_id": 2, "option_value_id": 3},
+        ],
+    }, "ski", "CAD") is None
+
+    # 4. WooCommerce 发现生成的配置必须可被 tomllib 解析
+    toml_str = to_woocommerce_toml({"ski": {"collections": ["alpine-skis"], "hints": {}}})
+    parsed = tomllib.loads(toml_str)
+    assert parsed["retailers"]["categories"]["ski"]["pages"] == [{"category": "alpine-skis"}]
+
+    # 5. Turso ensure_schema 先补列再建索引
+    with sqlite3.connect(":memory:") as local, sqlite3.connect(":memory:") as remote:
+        local.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY, category TEXT)")
+        local.execute("CREATE INDEX ix_listings_cat ON listings(category)")
+        local.execute("CREATE TABLE snapshots (id INTEGER PRIMARY KEY)")
+        local.execute("CREATE TABLE price_snapshots (id INTEGER PRIMARY KEY)")
+        local.execute("CREATE TABLE retailers (id TEXT PRIMARY KEY)")
+        local.execute("CREATE TABLE category_status (retailer_id TEXT, category TEXT, PRIMARY KEY(retailer_id, category))")
+        local.execute("CREATE TABLE crawl_runs (id INTEGER PRIMARY KEY)")
+        local.execute("CREATE TABLE fx_rates (currency TEXT PRIMARY KEY)")
+        local.execute("CREATE TABLE japan_models (id INTEGER PRIMARY KEY)")
+        local.execute("CREATE TABLE japan_offers (id INTEGER PRIMARY KEY)")
+        local.execute("CREATE TABLE alerts (id INTEGER PRIMARY KEY)")
+        remote.execute("CREATE TABLE listings (id INTEGER PRIMARY KEY)")
+        turso.ensure_schema(remote, local, log=lambda _: None)
+        cols = {r[1] for r in remote.execute("PRAGMA table_info(listings)")}
+        assert "category" in cols

@@ -149,12 +149,11 @@ def all_woocommerce_categories(fetcher: Fetcher, base: str) -> list[tuple[str, i
 
 
 def to_woocommerce_toml(sugg: dict[str, dict]) -> str:
-    import json
     lines = []
     for cat, s in sugg.items():
         lines.append(f"[retailers.categories.{cat}]")
-        pages = [{"category": h} for h in s["collections"]]
-        lines.append("pages = " + json.dumps(pages))
+        pages = ", ".join(f'{{ category = "{h}" }}' for h in s["collections"])
+        lines.append(f"pages = [{pages}]")
         if s["hints"]:
             lines.append(f"[retailers.categories.{cat}.hints]")
             for h, v in s["hints"].items():

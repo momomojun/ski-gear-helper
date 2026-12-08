@@ -71,8 +71,11 @@ def _local_schema(local: sqlite3.Connection, tables) -> list[str]:
 
 def ensure_schema(remote, local: sqlite3.Connection, log=print) -> None:
     tables = (*PUSH_TABLES, *SEED_TABLES, *SERVER_TABLES)
-    for sql in _local_schema(local, tables):
-        remote.execute(sql)
+    all_sqls = _local_schema(local, tables)
+    # 1. 先建表，再补列迁移，最后再建索引（避免索引引用本地新增列时在旧云端库报错）
+    for sql in all_sqls:
+        if sql.lstrip().upper().startswith("CREATE TABLE"):
+            remote.execute(sql)
     remote.execute("CREATE TABLE IF NOT EXISTS sync_meta(key TEXT PRIMARY KEY, value TEXT)")
     # 本地后来补了列（db._MIGRATIONS）而云端还没有：补上
     for t in tables:
@@ -81,6 +84,9 @@ def ensure_schema(remote, local: sqlite3.Connection, log=print) -> None:
             if have and r[1] not in have:
                 remote.execute(f"ALTER TABLE {t} ADD COLUMN {r[1]} {r[2]}")
                 log(f"  云端 {t} 补列 {r[1]}")
+    for sql in all_sqls:
+        if not sql.lstrip().upper().startswith("CREATE TABLE"):
+            remote.execute(sql)
     remote.commit()
 
 

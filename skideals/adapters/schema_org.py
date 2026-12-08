@@ -193,7 +193,9 @@ def parse_product_json(
         sub_offers = offers_data.get("offers")
         if isinstance(sub_offers, list) and sub_offers:
             sizes = _offers_to_sizes(sub_offers, category, currency)
-            sub_prices = [s.price for s in sizes if s.price is not None]
+            sub_prices = [s.price for s in sizes if s.available and s.price is not None] or [
+                s.price for s in sizes if s.price is not None
+            ]
             if sub_prices:
                 price = min(sub_prices)
 
@@ -215,21 +217,28 @@ def parse_product_json(
 
     elif isinstance(offers_data, list):
         sizes = _offers_to_sizes(offers_data, category, currency)
-        valid_prices = [s.price for s in sizes if s.price]
+        valid_prices = [s.price for s in sizes if s.available and s.price] or [s.price for s in sizes if s.price]
         if valid_prices:
             price = min(valid_prices)
         else:
+            avail_prices: list[float] = []
+            all_prices: list[float] = []
             for off in offers_data:
                 if isinstance(off, dict) and off.get("price"):
                     p = to_float(off.get("price"), currency_hint=currency)
                     if p:
-                        price = min(price or p, p)
+                        all_prices.append(p)
+                        if _is_in_stock(off.get("availability")):
+                            avail_prices.append(p)
+            if avail_prices or all_prices:
+                price = min(avail_prices or all_prices)
         available = any(s.available for s in sizes) if sizes else True
 
     # 支持 Schema.org ProductGroup (hasVariant: [Product, ...])
     if isinstance(has_variant, list) and has_variant:
         variant_sizes: list[SizeOption] = []
         variant_prices: list[float] = []
+        live_variant_prices: list[float] = []
         for v in has_variant:
             if not isinstance(v, dict):
                 continue
@@ -245,13 +254,18 @@ def parse_product_json(
                 if v_comp and v_price and v_comp > v_price + 0.009:
                     v_compare = v_comp
             elif isinstance(v_offers, list) and v_offers:
+                v_live: list[float] = []
+                v_all: list[float] = []
                 for off in v_offers:
                     if isinstance(off, dict):
                         p = to_float(off.get("price"), currency_hint=v_cur)
                         if p:
-                            v_price = min(v_price or p, p)
-                        if "availability" in off:
-                            v_avail = _is_in_stock(off.get("availability"))
+                            v_all.append(p)
+                            if _is_in_stock(off.get("availability")):
+                                v_live.append(p)
+                if v_live or v_all:
+                    v_price = min(v_live or v_all)
+                    v_avail = bool(v_live)
 
             sz = v.get("size")
             col = v.get("color")
@@ -268,6 +282,8 @@ def parse_product_json(
             cm = parse_cm(lbl) if category in ("ski", "pole") else None
             if v_price is not None:
                 variant_prices.append(v_price)
+                if v_avail:
+                    live_variant_prices.append(v_price)
             variant_sizes.append(SizeOption(label=lbl or None, available=v_avail, cm=cm, price=v_price))
             if v_compare and (compare_at is None or v_compare > compare_at):
                 compare_at = v_compare
@@ -275,8 +291,9 @@ def parse_product_json(
         if variant_sizes:
             sizes = variant_sizes
             available = any(s.available for s in sizes)
-        if variant_prices and (price is None or min(variant_prices) < price):
-            price = min(variant_prices)
+        picked_variant_prices = live_variant_prices or variant_prices
+        if picked_variant_prices and (price is None or min(picked_variant_prices) < price):
+            price = min(picked_variant_prices)
         if not image:
             for v in has_variant:
                 if isinstance(v, dict):
@@ -445,7 +462,7 @@ def extract_cards_from_html(
                 lbl = s_el.text().strip()
                 if lbl and lbl.isdigit():
                     cm = parse_cm(lbl) if category in ("ski", "pole") else None
-                    sizes.append(SizeOption(label=lbl, available=True, cm=cm, price=price))
+                    sizes.append(SizeOption(label=lbl, available=True, cm=cm, price=None))
 
             pid = re.sub(r"\D+", "", p_url.rpartition("-")[-1]) or title
             raw = RawProduct(
@@ -470,11 +487,14 @@ def extract_cards_from_html(
 
 def _find_next_page(tree: LexborHTMLParser, current_url: str, page_num: int) -> str | None:
     """从分页栏寻找下一页 URL（支持 link[rel=next]、Sport Conrad ?p=N、Glisshop ?pageNumber-X=N）。"""
+    host = urlsplit(current_url).netloc
     nxt = tree.css_first('link[rel="next"][href], a[rel="next"][href]')
     if nxt is not None:
         href = nxt.attributes.get("href")
         if href and href != "#":
-            return urljoin(current_url, href)
+            full = urljoin(current_url, href)
+            if urlsplit(full).netloc == host:
+                return full
 
     target = page_num + 1
     candidates: list[str] = []
@@ -483,7 +503,9 @@ def _find_next_page(tree: LexborHTMLParser, current_url: str, page_num: int) -> 
         if not href or href.startswith("#") or "javascript:" in href.lower():
             continue
         if re.search(rf"(?:[?&](?:p|page|pageNumber-\d+))={target}(?:&|$)", href):
-            candidates.append(urljoin(current_url, href))
+            full = urljoin(current_url, href)
+            if urlsplit(full).netloc == host:
+                candidates.append(full)
     if candidates:
         return candidates[0]
     return None
@@ -505,6 +527,7 @@ class SchemaOrgAdapter(Adapter):
 
         for p in pages:
             path = p.get("path") if isinstance(p, dict) else str(p)
+            gender_hint = p.get("gender") if isinstance(p, dict) else None
             page_url = urljoin(self.base_url + "/", path.lstrip("/"))
             page_num = 1
             visited_urls: set[str] = set()
@@ -534,6 +557,8 @@ class SchemaOrgAdapter(Adapter):
                                     if key not in seen_keys:
                                         seen_keys.add(key)
                                         raw.retailer_id = self.rid
+                                        if gender_hint and not raw.gender_hint:
+                                            raw.gender_hint = gender_hint
                                         yield raw
                                         found_count += 1
                     elif is_product_type(item.get("@type")):
@@ -543,6 +568,8 @@ class SchemaOrgAdapter(Adapter):
                             if key not in seen_keys:
                                 seen_keys.add(key)
                                 raw.retailer_id = self.rid
+                                if gender_hint and not raw.gender_hint:
+                                    raw.gender_hint = gender_hint
                                 yield raw
                                 found_count += 1
 
@@ -565,6 +592,8 @@ class SchemaOrgAdapter(Adapter):
                         key = (raw.external_id, raw.url)
                         if key not in seen_keys:
                             seen_keys.add(key)
+                            if gender_hint and not raw.gender_hint:
+                                raw.gender_hint = gender_hint
                             yield raw
                             found_cards += 1
                 if found_cards > 0:
@@ -607,6 +636,8 @@ class SchemaOrgAdapter(Adapter):
                                     seen_keys.add(key)
                                     raw.retailer_id = self.rid
                                     raw.url = link
+                                    if gender_hint and not raw.gender_hint:
+                                        raw.gender_hint = gender_hint
                                     yield raw
                                     fetched += 1
                                 break

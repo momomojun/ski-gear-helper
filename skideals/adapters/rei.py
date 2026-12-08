@@ -544,6 +544,7 @@ class ReiAdapter(Adapter):
             except BlockedError:
                 if items:
                     self._blocked = True
+                    self.mark_incomplete("部分列表被反爬拦截，保留已抓商品")
                     self.log(f"[rei] {path} 遇到反爬，保留已抓取的 {len(items)} 个商品并结束")
                     break
                 raise                              # 被反爬拦截且没有抓到任何商品：立即停止，如实报告
@@ -569,6 +570,7 @@ class ReiAdapter(Adapter):
                     if not main:
                         if items:
                             self._blocked = True
+                            self.mark_incomplete("部分列表被反爬拦截，保留已抓商品")
                             self.log(f"[rei] {path} 遇到反爬，保留已抓取的 {len(items)} 个商品并结束")
                             break
                         raise                      # 性别列表就是商品来源，被拦截就如实报告

@@ -133,7 +133,8 @@ class ShopifyAdapter(Adapter):
                 try:
                     data = self.fetcher.get_json(f"{self.base_url}/products.json",
                                                  params={"limit": 250, "page": page})
-                except Exception:
+                except Exception as e:
+                    self.record_fetch_error(e)
                     break
                 items = data.get("products", [])
                 out.extend(items)
