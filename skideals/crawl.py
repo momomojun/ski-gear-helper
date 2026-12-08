@@ -21,7 +21,11 @@ from .net import BlockedError, Fetcher, RobotsDisallowed
 from .normalize import normalize
 
 # 当前抓取进度（网页轮询 /api/crawl/status 读取）
-STATE: dict = {"running": False, "started_at": None, "finished_at": None, "retailers": {}, "log": []}
+STATE: dict = {
+    "running": False, "started_at": None, "finished_at": None,
+    "total": 0, "done": 0, "items": 0, "requests": 0,
+    "retailers": {}, "log": [],
+}
 _LOCK = threading.Lock()
 
 
@@ -123,11 +127,20 @@ def _decide_categories(rid: str, cat: str, raws: list, trust_page: bool = False)
     from collections import Counter
     from .categories import assign, classify, decide_batch
     if cat == "ski":
-        # 双板页里单卖的固定器（“Marker F10 Tour Ski Bindings”）改判到固定器；套装（标题里还有 skis）仍是双板
-        finals = ["binding" if classify(r.title) == "binding" and
-                  not re.search(r"\bskis?\b", re.sub(r"\bski bindings?\b", " ", r.title, flags=re.I), re.I) else "ski"
-                  for r in raws]
-        return finals, finals.count("binding")
+        # 双板页里单卖的固定器（“Marker F10 Tour Ski Bindings”）改判到固定器；套装（标题里还有 skis）仍是双板；
+        # 明确属于服装/背包/鞋/配件等非双板品类的商品直接过滤，防止混入双板榜单拉低均价。
+        finals = []
+        moved = 0
+        for r in raws:
+            c = classify(r.title, r.product_type)
+            if c == "binding" and not re.search(r"\bskis?\b", re.sub(r"\bski bindings?\b", " ", r.title, flags=re.I), re.I):
+                finals.append("binding")
+                moved += 1
+            elif c and c not in ("ski", "binding"):
+                finals.append(None)
+            else:
+                finals.append("ski")
+        return finals, moved
     results = [assign(cat, r.title, r.product_type, r.tags, r.extra.get("options"), r.url,
                       [s.cm for s in r.sizes if s.cm], r.vendor) for r in raws]
     finals, mixed = decide_batch(cat, results)
@@ -155,16 +168,22 @@ def crawl_category(cfg: dict, cat: str, fetcher: Fetcher, seen: set | None = Non
     oldest_soldout_year = current_season() - 1
     adapter = None
     kind, msg = "ok", ""
+    moved_into: dict[str, int] = {}
     try:
         adapter = get_adapter(cfg, fetcher, _log)
         raws = []
-        for raw in adapter.fetch():
-            if raw.price is None:
-                continue
-            if seen is not None and raw.external_id in seen:  # 已经在前面的分类里收过（比如保暖雪服也在中间层分类页里）
-                continue
-            from .normalize import split_age_variants
-            raws.extend(split_age_variants(raw))
+        fetch_error = None
+        try:
+            for raw in adapter.fetch():
+                if raw.price is None:
+                    continue
+                if seen is not None and raw.external_id in seen:
+                    continue
+                from .normalize import split_age_variants
+                raws.extend(split_age_variants(raw))
+        except Exception as e:
+            # 先标准化已经 yield 的结果，再报告异常；不丢弃中途取得的商品。
+            fetch_error = e
         finals, moved = _decide_categories(rid, cat, raws, bool(cfg.get("trust_page")))
         prev_shoe: dict = {}   # 上次抓取记下的鞋码制/楦宽（第一次遇到鞋时才读数据库）
         for raw, final in zip(raws, finals):
@@ -187,12 +206,21 @@ def crawl_category(cfg: dict, cat: str, fetcher: Fetcher, seen: set | None = Non
             items.append(lst)
             if seen is not None:
                 seen.add(raw.external_id)
+        errors = getattr(adapter, "fetch_errors", [])
+        if fetch_error is not None or errors:
+            raise fetch_error if fetch_error is not None else errors[0]
         complete = getattr(adapter, "complete", True)
         gone = _write(rid, cat, items, started, complete)
         kept = sum(1 for lst in items if lst.category == cat)
+        for lst in items:
+            if lst.category != cat:
+                moved_into[lst.category] = moved_into.get(lst.category, 0) + 1
         msg = f"{kept} 个" + (f"（另有 {moved} 个改判到别的分类）" if moved else "") + (f"，{gone} 个已下架" if gone else "")
-        if not complete:
-            kind, msg = "partial", msg + "；达到抓取预算，未抓到的商品保留原状态"
+        if not items:
+            kind, msg = "empty", "零结果待核查（可能为空、被过滤或未解析到商品）；旧商品保留原状态"
+        elif not complete:
+            reasons = getattr(adapter, "incomplete_reasons", []) or ["抓取范围不完整"]
+            kind, msg = "partial", msg + "；" + "；".join(reasons) + "；未抓到的商品保留原状态"
     except (BlockedError, RobotsDisallowed) as e:
         kind = "blocked" if isinstance(e, BlockedError) else "robots"
         msg = ("被网站反爬拦截" if kind == "blocked" else "robots.txt 不允许") + f"：{e.url[:80]}"
@@ -200,19 +228,23 @@ def crawl_category(cfg: dict, cat: str, fetcher: Fetcher, seen: set | None = Non
         kind = "error"
         msg = f"{type(e).__name__}: {str(e)[:200]}"
         _log(f"[{rid}/{cat}] 出错：{msg}\n{traceback.format_exc(limit=3)}")
-    if kind not in ("ok", "partial"):  # 失败：已经抓到的部分照样保存（但不把没抓到的标记为下架）
+    if kind not in ("ok", "partial", "empty"):  # 失败：保存已取得的商品，不下架其他商品
         try:
             _write(rid, cat, items, started, False)
+            if items:
+                kind, msg = "partial", f"已保存 {len(items)} 个商品；{msg}；未抓到的商品保留原状态"
         except Exception as e2:
+            kind, msg = "error", f"保存失败：{type(e2).__name__}: {e2}；原始结果：{msg}"
             _log(f"[{rid}/{cat}] 保存失败：{e2}")
     try:
         with db.connect() as conn:
             db.set_category_status(conn, rid, cat, kind, sum(1 for lst in items if lst.category == cat), msg)
     except sqlite3.OperationalError:
         pass
-    _log(f"[{rid}/{_cat_name(cat)}] {'完成' if kind == 'ok' else '失败'}：{msg}（{time.time() - t0:.0f}s）")
+    label = {"ok": "完成", "partial": "部分完成", "empty": "零结果待核查"}.get(kind, "失败")
+    _log(f"[{rid}/{_cat_name(cat)}] {label}：{msg}（{time.time() - t0:.0f}s）")
     return {"cat": cat, "status": kind, "n": len(items), "msg": msg,
-            "meta": getattr(adapter, "store_meta", None) or None}
+            "meta": getattr(adapter, "store_meta", None) or None, "_moved_into": moved_into}
 
 
 def crawl_one(cfg: dict, fetcher: Fetcher, categories: list[str] | None = None) -> dict:
@@ -220,26 +252,57 @@ def crawl_one(cfg: dict, fetcher: Fetcher, categories: list[str] | None = None) 
     _set(rid, status="running", n=0, msg="")
     own_fetcher = None
     if cfg.get("min_interval"):  # 这个网站单独设置了更长的请求间隔
-        fetcher = own_fetcher = Fetcher(min_interval=float(cfg["min_interval"]))
+        fb = getattr(fetcher, "browser_fallback", True) if fetcher is not None else True
+        fetcher = own_fetcher = Fetcher(min_interval=float(cfg["min_interval"]), browser_fallback=fb)
     results, total = [], 0
     seen: set = set()
+    moved_into: dict[str, int] = {}
     run_started = db.now_iso()
-    for cat, ccfg in category_configs(cfg):
-        if categories and cat not in categories:
+    cat_list = [(cat, ccfg) for cat, ccfg in category_configs(cfg) if not categories or cat in categories]
+    consec_blocked = 0
+    circuit_msg = None
+    for idx, (cat, ccfg) in enumerate(cat_list):
+        if circuit_msg is not None:
+            # 熔断：前序分类已确认被整站反爬拦截，跳过剩余分类免得继续撞盾浪费时间
+            try:
+                with db.connect() as conn:
+                    db.set_category_status(conn, rid, cat, "blocked", 0, circuit_msg)
+            except sqlite3.OperationalError:
+                pass
+            results.append({"cat": cat, "status": "blocked", "n": 0, "msg": circuit_msg, "meta": None})
             continue
-        _set(rid, msg=f"正在抓：{_cat_name(cat)}")
+        _set(rid, msg=f"正在抓：{_cat_name(cat)} ({idx + 1}/{len(cat_list)})")
         r = crawl_category(ccfg, cat, fetcher, seen, run_started)
+        for tgt_cat, cnt in (r.get("_moved_into") or {}).items():
+            moved_into[tgt_cat] = moved_into.get(tgt_cat, 0) + cnt
+        if r["status"] == "empty" and moved_into.get(cat, 0) > 0:
+            moved_cnt = moved_into[cat]
+            r["status"] = "ok"
+            r["msg"] = f"已由前序共享分类页并入 {moved_cnt} 个"
+            try:
+                with db.connect() as conn:
+                    db.set_category_status(conn, rid, cat, "ok", moved_cnt, r["msg"])
+            except sqlite3.OperationalError:
+                pass
         results.append(r)
         total += r["n"]
         _set(rid, n=total)
+        if r["status"] == "blocked" and r["n"] == 0:
+            consec_blocked += 1
+            if total == 0 or consec_blocked >= 2:
+                circuit_msg = "整站反爬拦截，已熔断跳过剩余分类"
+                _log(f"[{rid}] {circuit_msg}")
+        else:
+            consec_blocked = 0
     oks = [r for r in results if r["status"] == "ok"]
     if not results:
         status = "ok"
     elif len(oks) == len(results):
         status = "ok"
     else:
-        status = "partial" if oks else results[0]["status"]
-    msg = " · ".join(f"{_cat_name(r['cat'])} {r['n']}" + ("" if r["status"] == "ok" else "（失败）") for r in results)
+        status = "partial" if oks or any(r["status"] == "partial" for r in results) else results[0]["status"]
+    labels = {"partial": "部分覆盖", "empty": "零结果待核查", "blocked": "反爬拦截", "robots": "robots限制", "error": "错误"}
+    msg = " · ".join(f"{_cat_name(r['cat'])} {r['n']}" + ("" if r["status"] == "ok" else f"（{labels.get(r['status'], r['status'])}）") for r in results)
     meta = next((r["meta"] for r in results if r.get("meta")), None)
     try:
         with db.connect() as conn:
@@ -247,9 +310,23 @@ def crawl_one(cfg: dict, fetcher: Fetcher, categories: list[str] | None = None) 
     except sqlite3.OperationalError as e:
         _log(f"[{rid}] 状态保存失败：{e}")
     _set(rid, status=status, n=total, msg=msg)
+    with _LOCK:
+        STATE["done"] = STATE.get("done", 0) + 1
+        STATE["items"] = STATE.get("items", 0) + total
     _log(f"[{rid}] 全部分类完成：{msg}")
     return {"id": rid, "status": status, "n": total, "requests": own_fetcher.request_count if own_fetcher else 0,
-            "cats": [{k: v for k, v in r.items() if k != "meta"} for r in results]}
+            "cats": [{k: v for k, v in r.items() if k not in ("meta", "_moved_into")} for r in results]}
+
+
+def _auto_push() -> None:
+    """抓完自动推到 Turso（设置了 TURSO_DATABASE_URL / TURSO_AUTH_TOKEN 才做）；推送失败只记日志，下次会补上。"""
+    from . import turso
+    if not turso.configured():
+        return
+    try:
+        turso.push(log=_log)
+    except Exception as e:
+        _log(f"推送到 Turso 失败（下次抓完会自动补推）：{type(e).__name__}: {e}")
 
 
 def run_crawl(retailer_ids: list[str] | None = None, categories: list[str] | None = None) -> dict:
@@ -266,14 +343,19 @@ def run_crawl(retailer_ids: list[str] | None = None, categories: list[str] | Non
             run_id = conn.execute("INSERT INTO crawl_runs(started_at, status) VALUES(?, 'running')",
                                   (STATE["started_at"],)).lastrowid
         todo = [c for c in cfgs if c.get("enabled", True) and (not retailer_ids or c["id"] in retailer_ids)]
+        # 耗时长的网站（高间隔 / 多分类）优先调度，减少长尾等待
+        todo.sort(key=lambda c: (float(c.get("min_interval") or 0), len(category_configs(c))), reverse=True)
+        with _LOCK:
+            STATE.update(total=len(todo), done=0, items=0, requests=0)
         for c in todo:
             _set(c["id"], status="queued", n=0, name=c["name"])
         # 品牌写法统一：从已有数据里全部网站给过的 vendor 学品牌（见 normalize.BrandRegistry）
         from .maintenance import load_brand_registry
         from .normalize import use_brand_registry
         use_brand_registry(load_brand_registry())
-        fetcher = Fetcher(min_interval=1.5)
-        with ThreadPoolExecutor(max_workers=int(settings.get("crawl_workers", 6))) as ex:
+        fetcher = Fetcher(min_interval=1.0, browser_fallback=bool(settings.get("browser_fallback", True)))
+        workers = max(1, min(32, int(settings.get("crawl_workers", 16))))
+        with ThreadPoolExecutor(max_workers=workers) as ex:
             results = list(ex.map(lambda c: crawl_one(c, fetcher, categories), todo))
 
         # 抓完之后的收尾工作
@@ -291,11 +373,14 @@ def run_crawl(retailer_ids: list[str] | None = None, categories: list[str] | Non
             _log(f"关注列表检查失败：{e}")
 
         n_requests = fetcher.request_count + sum(r.get("requests", 0) for r in results)  # 加上单独限速网站自己的请求数
+        with _LOCK:
+            STATE["requests"] = n_requests
         summary = {"results": results, "requests": n_requests, "categories": categories, "retailer_ids": retailer_ids}
         with db.connect() as conn:
             conn.execute("UPDATE crawl_runs SET finished_at=?, status='done', summary_json=? WHERE id=?",
                          (db.now_iso(), json.dumps(summary, ensure_ascii=False), run_id))
         _log(f"全部完成：{sum(r['n'] for r in results)} 个商品，{n_requests} 次请求")
+        _auto_push()
         return summary
     finally:
         with _LOCK:

@@ -104,6 +104,21 @@ def init() -> None:
         old = "model_key GLOB '*|*|*|[fb]' AND model_key NOT GLOB '*|*|*|*|*'"
         conn.execute(f"DELETE FROM intl_prices WHERE manual=0 AND {old}")
         conn.execute(f"DELETE FROM intl_queries WHERE {old}")
+        # 修复历史抓取中欧元/英镑被误存为 USD 的记录（如 Sport Conrad € → EUR、Glisshop UK £ → GBP）
+        repaired = 0
+        repaired += conn.execute(
+            "UPDATE listings SET currency='EUR' WHERE retailer_id='sportconrad' AND currency='USD'"
+        ).rowcount
+        repaired += conn.execute(
+            "UPDATE listings SET currency='GBP' WHERE retailer_id='glisshop' AND currency='USD' AND url LIKE '%.co.uk/%'"
+        ).rowcount
+        repaired += conn.execute(
+            "UPDATE listings SET currency='EUR' WHERE retailer_id='glisshop' AND currency='USD' AND url NOT LIKE '%.co.uk/%'"
+        ).rowcount
+        if repaired:
+            import uuid
+            conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES('catalog_revision', ?)",
+                         (json.dumps(uuid.uuid4().hex),))
 
 
 # ------------------------------------------------------------------ 零售商
@@ -128,9 +143,11 @@ def sync_retailers(conn: sqlite3.Connection, cfgs: list[dict]) -> None:
 def set_retailer_status(conn, rid: str, status: str, msg: str, meta: dict | None = None, ok: bool = False):
     now = now_iso()
     conn.execute("UPDATE retailers SET last_crawl_at=?, last_status=?, last_msg=? WHERE id=?", (now, status, msg, rid))
+    # 部分覆盖也可能已保存商品；商品数量不能依赖是否至少一个分类完全成功。
+    n = conn.execute("SELECT COUNT(*) FROM listings WHERE retailer_id=? AND active=1", (rid,)).fetchone()[0]
+    conn.execute("UPDATE retailers SET n_active=? WHERE id=?", (n, rid))
     if ok:
-        n = conn.execute("SELECT COUNT(*) FROM listings WHERE retailer_id=? AND active=1", (rid,)).fetchone()[0]
-        conn.execute("UPDATE retailers SET last_ok_at=?, n_active=? WHERE id=?", (now, n, rid))
+        conn.execute("UPDATE retailers SET last_ok_at=? WHERE id=?", (now, rid))
     if meta:
         conn.execute("UPDATE retailers SET meta_json=? WHERE id=?", (json.dumps(meta, ensure_ascii=False), rid))
 

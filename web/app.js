@@ -12,7 +12,8 @@ const TIER = { A: "大型零售商", B: "户外用品店", brand: "品牌官网"
 const COLORS = ["#2F6BFF", "#E5484D", "#12A594", "#F5A524", "#8E4EC6", "#0091FF", "#D6409F", "#46A758"];
 const GITHUB = "https://github.com/momomojun/ski-gear-helper";
 const BASE_F = { minOff: 0, priceMin: "", priceMax: "", brands: [], years: [], conds: ["new"], retailers: [],
-  inStock: true, sort: "off", feats: [], sizes: [], quick: "" };
+  regions: [], inStock: true, sort: "off", feats: [], sizes: [], quick: "" };
+const REGION_LABEL = { US: "美国本土", CA: "加拿大", EU: "欧洲直邮" };
 const QUICK = { lo: "只看历史低价", drop: "只看近期降价" };  // 首屏统计卡片上的快捷筛选
 const CAT_F = {  // 各分类特有的筛选项
   ski: { lenMin: "", lenMax: "", bind: "flat", types: [], waistMin: "", waistMax: "" },
@@ -38,13 +39,37 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (v) => (v === "" || v == null || isNaN(+v) ? null : +v);
 const enc = encodeURIComponent;
-function usd(v) {
+const CUR_SYM = { USD: "$", CNY: "¥", EUR: "€", GBP: "£", CAD: "C$", JPY: "円", CHF: "CHF ", AUD: "A$" };
+function fmtUSD(v) {
   if (v == null) return "—";
   return "$" + (v >= 1000 ? Math.round(v).toLocaleString() : (+v).toFixed(v % 1 ? 2 : 0));
 }
+function usd(v) {
+  if (v == null) return "—";
+  const cur = typeof S !== "undefined" ? (S.cur || "USD") : "USD";
+  if (cur !== "USD") {
+    const rate = S.meta?.fx?.rates?.[cur];
+    if (rate) return money(v * rate, cur);
+  }
+  return fmtUSD(v);
+}
 const yen = (v) => (v == null ? "—" : Math.round(v).toLocaleString() + " 円");
 const rmb = (v) => (v == null ? "—" : "¥" + Math.round(v).toLocaleString());
-function money(v, cur) { return cur === "JPY" ? yen(v) : cur === "CNY" ? rmb(v) : usd(v); }
+function money(v, cur) {
+  if (v == null) return "—";
+  if (cur === "JPY") return yen(v);
+  if (cur === "CNY") return rmb(v);
+  const sym = CUR_SYM[cur] || (cur ? cur + " " : "$");
+  return sym + (v >= 1000 ? Math.round(v).toLocaleString() : (+v).toFixed(v % 1 ? 2 : 0));
+}
+function origBadge(o) {
+  if (!o?.oc || o.oc === "USD" || o.op == null) return "";
+  return `<span class="orig-cur" title="网站原始标价（已按最新汇率换算成美元比价）">${money(o.op, o.oc)}</span>`;
+}
+function regionOf(country) {
+  const c = String(country || "US").toUpperCase();
+  return c === "US" ? "US" : c === "CA" ? "CA" : "EU";
+}
 function ago(iso) {
   if (!iso) return "从未";
   const m = (Date.now() - new Date(iso).getTime()) / 60000;
@@ -127,10 +152,11 @@ const S = {
   cats: [], catInfo: {}, feat: {}, sizeOrder: [], catId: "ski", section: "ski", sections: DEFAULT_SECTIONS,
   queries: { ski: "", outdoor: "" },
   data: {}, cat: null, meta: null, q: "", shown: PAGE, route: "deals", detail: null,
+  cur: loadJSON("sd.cur", "USD") || "USD", cmp: [], trustFilter: "all",
   g: loadJSON("sd.g", { gender: "all", incUnisex: true }),  // 性别选择在各分类之间共用
   f: null,
 };
-function defaultF(cat) { return { ...BASE_F, ...(CAT_F[cat] || {}), feats: [], sizes: [] }; }
+function defaultF(cat) { return { ...BASE_F, ...(CAT_F[cat] || {}), feats: [], sizes: [], regions: [] }; }
 function loadF(cat, section = S.section) {
   const legacy = section === "ski" ? loadJSON("sd.f." + cat, {}) : {};
   return { ...defaultF(cat), ...loadJSON(`sd.f.${section}.${cat}`, legacy) };
@@ -179,6 +205,10 @@ function sizeFilterActive(cat, f) {
 function offerPass(o, f, skip, cat) {
   if (f.conds.length && !f.conds.includes(o.cd)) return null;
   if (skip !== "retailers" && f.retailers.length && !f.retailers.includes(o.r)) return null;
+  if (skip !== "regions" && f.regions?.length) {
+    const reg = regionOf(S.cat?.retailers?.[o.r]?.country);
+    if (!f.regions.includes(reg)) return null;
+  }
   if (skip !== "years" && f.years.length && !f.years.includes(yearBucket(o.y))) return null;
   if (f.inStock && !o.a) return null;
   if (skip !== "sizes" && sizeFilterActive(cat, f)) {  // 只看“我的尺码”有货的报价，价格按这个尺码算
@@ -269,6 +299,7 @@ function facets() {
   const out = {
     brands: count("brands", (r) => [r.fam.b]),
     retailers: count("retailers", (r) => [...new Set(r.offers.map((x) => x.o.r))]),
+    regions: count("regions", (r) => [...new Set(r.offers.map((x) => regionOf(S.cat?.retailers?.[x.o.r]?.country)))]),
     years: count("years", (r) => [...new Set(r.offers.map((x) => yearBucket(x.o.y)))]),
     feats: count("feats", (r) => r.fam.ft || []),
   };
@@ -425,6 +456,7 @@ function dealsShell(animate = true) {
         <div class="fgroup"><h3>年份</h3><div class="checks" id="f-years"></div></div>
         <div class="fgroup"><h3>品牌 <span class="hint">A–Z</span></h3><div class="checks" id="f-brands"></div></div>
         <div class="fgroup"><h3>成色</h3><div class="checks" id="f-conds">${Object.entries(COND).map(([k, t]) => `<label class="chk"><input type="checkbox" data-cond="${k}" ${f.conds.includes(k) ? "checked" : ""}> ${t}</label>`).join("")}</div></div>
+        <div class="fgroup"><h3>网站地区</h3><div class="checks" id="f-regions"></div></div>
         <div class="fgroup"><h3>网站</h3><div class="checks" id="f-retailers"></div></div>
         <div class="fgroup reset-row">
           <label class="switch"><input type="checkbox" id="inStock" ${f.inStock ? "checked" : ""}>只看有货</label>
@@ -495,6 +527,7 @@ function renderFilters() {
   const yrs = sorted(fc.years, f.years).sort((a, b) => (b[0] === "na" ? -1 : a[0] === "na" ? 1 : b[0].localeCompare(a[0])));
   checkList($("#f-years"), yrs, f.years, "year", YEAR_LABEL);
   checkList($("#f-brands"), sortBrandOptions(fc.brands, f.brands), f.brands, "brand", brandLabel, 12);
+  checkList($("#f-regions"), sorted(fc.regions || {}, f.regions || []), f.regions || [], "region", (k) => REGION_LABEL[k] || k);
   checkList($("#f-retailers"), sorted(fc.retailers, f.retailers), f.retailers, "retailer",
     (k) => `${esc(retName(k))} <span class="tier ${S.cat.retailers[k]?.tier}">${TIER[S.cat.retailers[k]?.tier] || ""}</span>`, 10);
   const feats = sorted(fc.feats, f.feats);
@@ -548,15 +581,17 @@ function card(r, i) {
   if (fam.bd) tags.push('<span class="tag">含固定器</span>');
   const meta = metaLine(fam, o);
   const save = r.msrp && r.msrp > best.p + 1 ? r.msrp - best.p : 0;
+  const inCmp = S.cmp.some((x) => x.k === fam.k);
   const label = `${fam.b || ""} ${fam.m}，${usd(best.p)}${off >= 5 ? `，便宜 ${off}%` : ""}，${stores} 家有售`;
   return `<article class="card ${S.animateGrid ? "rv" : ""}" data-k="${esc(fam.k)}" tabindex="0" role="button" aria-label="${esc(label)}">
     <div class="card-media">${fam.img ? `<img loading="${i < 8 ? "eager" : "lazy"}" ${i < 4 ? 'fetchpriority="high"' : ""} decoding="async" referrerpolicy="no-referrer" src="${esc(thumb(fam.img))}" alt="" onerror="this.outerHTML=catIc('${S.catId}',44,'noimg')">` : catIc(S.catId, 44, "noimg")}
-      ${off >= 5 ? `<span class="off ${off >= 50 ? "big" : ""}">−${off}%</span>` : ""}${o.lo ? `<span class="flag-lo">${ic("trophy", 12)}<span>历史低价</span></span>` : ""}</div>
+      ${off >= 5 ? `<span class="off ${off >= 50 ? "big" : ""}">−${off}%</span>` : ""}${o.lo ? `<span class="flag-lo">${ic("trophy", 12)}<span>历史低价</span></span>` : ""}
+      <button class="cmp-btn ${inCmp ? "on" : ""}" type="button" data-cmp="${esc(fam.k)}" aria-pressed="${inCmp}" title="加入多款横向对比">${inCmp ? "✓ 已选" : "+ 对比"}</button></div>
     <div class="card-body">
       <div class="card-brand"><span class="bn">${brandLabel(fam.b)}</span><span class="g g-${fam.g}">${GENDER[fam.g]}</span></div>
       <h3 class="card-model">${esc(fam.m)}</h3>
       <div class="card-meta">${esc(meta) || "&nbsp;"}</div>
-      <div class="price"><b>${usd(best.p)}</b>${save ? `<s>${usd(r.msrp)}</s><span class="save">省 ${usd(Math.round(save))}</span>` : ""}</div>
+      <div class="price"><b>${usd(best.p)}</b>${origBadge(o)}${save ? `<s>${usd(r.msrp)}</s><span class="save">省 ${usd(Math.round(save))}</span>` : ""}</div>
       ${tags.length ? `<div class="tags">${tags.join("")}</div>` : ""}
       <div class="card-foot"><span class="st-n">${stores > 1 ? `<span class="dots">${"<i></i>".repeat(Math.min(3, stores))}</span>${stores} 家 · ` : ""}${esc(retName(o.r))}</span>${stores > 1 && maxP > best.p * 1.02 ? `<span class="hi">最高 ${usd(maxP)}</span>` : ""}</div>
     </div></article>`;
@@ -700,6 +735,12 @@ function bindDeals() {
   const app = $("#app");
   const toggle = (arr, v) => (arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
   app.addEventListener("click", (e) => {
+    const cmpBtn = e.target.closest("[data-cmp]");
+    if (cmpBtn && S.route === "deals") {
+      e.stopPropagation();
+      toggleCmp(cmpBtn.dataset.cmp);
+      return;
+    }
     const t = e.target.closest("[data-g],[data-off],[data-bind],[data-feat],[data-size],[data-din],[data-flex],[data-last],[data-quick],[data-act],.card");
     if (!t || S.route !== "deals") return;
     const d = t.dataset;
@@ -739,6 +780,7 @@ function bindDeals() {
     else if (d.type) S.f.types = toggle(S.f.types, d.type);
     else if (d.year) S.f.years = toggle(S.f.years, d.year);
     else if (d.brand) S.f.brands = toggle(S.f.brands, d.brand);
+    else if (d.region) S.f.regions = toggle(S.f.regions || [], d.region);
     else if (d.retailer) S.f.retailers = toggle(S.f.retailers, d.retailer);
     else if (d.cond) S.f.conds = toggle(S.f.conds, d.cond);
     else return;
@@ -1001,7 +1043,7 @@ function detailHead(d) {
       <div class="ticket">
         <div class="ticket-main">
           <div class="ticket-label">${ic("tag", 14)}${missing ? "所选尺码暂无匹配 · 任意尺码参考价" : sized ? "所选尺码 · 已收录最低" : isNew ? "已收录最低 · 全新有货" : "已收录最低报价"}</div>
-          <div class="ticket-price">${usd(best.p)}</div>
+          <div class="ticket-price">${usd(best.p)}${origBadge(best)}</div>
           <div class="ticket-sub"><span>${esc(dRetName(best.r))}${best.y ? " · " + best.y + " 款" : ""}${best.cd !== "new" ? " · " + COND[best.cd] : ""}</span>${save ? `<s>原价 ${usd(msrp)}</s>` : ""}</div>
         </div>
         ${save ? `<div class="ticket-stub"><span class="save-pct">−${Math.round((1 - best.p / msrp) * 100)}%</span><span class="save">省 ${usd(Math.round(save))}</span></div>` : '<div class="ticket-stub plain">暂无<br>折扣</div>'}
@@ -1028,7 +1070,7 @@ function offersTable(d) {
     return `<tr class="${o.p === minNew && o.a && o.cd === "new" ? "best-row" : ""} ${o.a ? "" : "dim"}">
       <td class="o-store"><b>${esc(r.name || o.r)}</b> <span class="tier ${r.tier}">${TIER[r.tier] || ""}</span><div class="o-title" title="${esc(o.title)}">${esc(o.title)}</div></td>
       <td class="o-year num">${o.y || "—"}${o.cd !== "new" ? `<div><span class="tag cond">${COND[o.cd]}</span></div>` : ""}</td>
-      <td class="o-price num"><b>${usd(o.p)}</b> ${o.off ? `<span class="pct cheaper">−${o.off}%</span>` : ""}${o.c ? `<s>${usd(o.c)}</s>` : ""}</td>
+      <td class="o-price num"><b>${usd(o.p)}</b>${origBadge(o)} ${o.off ? `<span class="pct cheaper">−${o.off}%</span>` : ""}${o.c ? `<s>${usd(o.c)}</s>` : ""}</td>
       <td class="o-track">${o.a && hi > lo ? `<span class="track" title="在所有有货报价里的位置：最左边最便宜"><i style="left:${pos.toFixed(1)}%"></i></span>` : ""}</td>
       <td class="o-sizes">${sizeChips(o, d.category)}${flags ? `<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:4px">${flags}</div>` : ""}</td>
       <td class="o-stock">${o.a ? '<span class="in">有货</span>' : '<span class="out">无货</span>'}<small>${ago(o.last_seen)}</small></td>
@@ -1297,11 +1339,14 @@ function ddHTML(r) {
       row("价格匹配", r.price_match || d.price_match) + row("结论", d.verdict_reason) : row("价格匹配", r.price_match)}</tbody></table>
     ${d?.sources?.length ? `<div class="linkrow"><span class="lbl">来源</span>${d.sources.slice(0, 8).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer" title="${esc(u)}">${i + 1}</a>`).join("")}</div>` : ""}</div>`;
 }
+function crawlStatusLabel(status) {
+  return { ok: "正常", partial: "部分覆盖", empty: "零结果待核查", blocked: "被反爬拦截", robots: "robots 不允许", error: "出错" }[status] || "未抓取";
+}
 function catsHTML(r) {
   const entries = Object.entries(r.cats || {});
   if (!entries.length) return "";
   return `<div class="linkrow" style="margin:12px 0 4px"><span class="lbl">各分类最近一次抓取</span>${entries.map(([c, v]) =>
-    `<span class="tag ${v.status === "ok" ? "" : "drop"}" title="${esc(v.msg)} · ${esc((v.at || "").replace("T", " ").slice(0, 16))}">${catIc(c, 13)}${esc(catShort(c))} ${v.n}${v.status === "ok" ? "" : " · 失败"}</span>`).join("")}</div>`;
+    `<span class="tag ${v.status === "ok" ? "" : "drop"}" title="${esc(v.msg)} · ${esc((v.at || "").replace("T", " ").slice(0, 16))}">${catIc(c, 13)}${esc(catShort(c))} ${v.n}${v.status === "ok" ? "" : " · " + crawlStatusLabel(v.status)}</span>`).join("")}</div>`;
 }
 async function renderTrust() {
   const items = [["clock", "域名注册时间"], ["layers", "历史存档是否中断"], ["lock", "HTTPS 证书"], ["pin", "实体地址 / 电话"],
@@ -1336,21 +1381,39 @@ async function renderTrust() {
     <div class="stat good"><dt>${ic("check", 14)}正在抓取</dt><dd>${enabled.length}</dd></div>
     <div class="stat"><dt>${ic("shield", 14)}平均可信度</dt><dd>${avg}</dd></div>
     <div class="stat deal"><dt>${ic("alert", 14)}人工调查“需谨慎”</dt><dd>${list.filter((r) => r.dd?.verdict === "caution").length}</dd></div></dl>`;
-  const st = { ok: "正常", partial: "部分分类失败", blocked: "被反爬拦截", robots: "robots 不允许", error: "出错" };
-  $("#retailer-table").innerHTML = `<div class="rtable-wrap"><table class="rtable"><thead><tr><th>网站</th><th>类型</th><th>可信度</th><th>域名注册</th><th>店铺登记地</th><th>抓取状态</th><th>商品数</th><th>最近更新</th></tr></thead><tbody>
+  $("#retailer-table").innerHTML = `<div class="st-filters">
+    ${[["all", `全部 (${list.length})`], ["ok", `正常 (${enabled.filter((r) => r.status === "ok").length})`],
+      ["partial", `部分覆盖 (${enabled.filter((r) => r.status === "partial").length})`],
+      ["fail", `异常/拦截 (${enabled.filter((r) => ["blocked", "error", "empty", "robots"].includes(r.status)).length})`],
+      ["disabled", `已停用 (${list.filter((r) => !r.enabled).length})`]].map(([k, lbl]) =>
+      `<button class="chip ${S.trustFilter === k ? "on" : ""}" data-tf="${k}">${lbl}</button>`).join("")}
+    <button class="btn-plain btn-xs" style="margin-left:auto" data-act="crawl-failed">${ic("refresh", 13)}只重抓异常网站</button>
+  </div>
+  <div class="rtable-wrap"><table class="rtable"><thead><tr><th>网站</th><th>类型</th><th>可信度</th><th>域名注册</th><th>店铺登记地</th><th>抓取状态</th><th>商品数</th><th>最近更新</th></tr></thead><tbody>
     ${list.map((r, i) => {
       const rep = r.report, f = rep?.facts || {};
       const loc = r.meta ? [r.meta.city, r.meta.province].filter(Boolean).join(", ") : (f.page?.address || "");
-      return `<tr class="clickable ${r.enabled ? "" : "dim"}" data-row="${i}" data-q="${esc((r.name + " " + r.url).toLowerCase())}" tabindex="0" aria-expanded="false" aria-controls="rep-${i}">
-        <td class="rname"><b>${esc(r.name)}</b><div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" data-stop>${esc(r.url.replace(/^https?:\/\//, ""))}</a></div></td>
+      const stCat = !r.enabled ? "disabled" : r.status === "ok" ? "ok" : r.status === "partial" ? "partial" : "fail";
+      const hide = S.trustFilter !== "all" && S.trustFilter !== stCat;
+      return `<tr class="clickable ${r.enabled ? "" : "dim"} ${hide ? "hidden" : ""}" data-row="${i}" data-st="${stCat}" data-q="${esc((r.name + " " + r.url + " " + (r.country || "")).toLowerCase())}" tabindex="0" aria-expanded="false" aria-controls="rep-${i}">
+        <td class="rname"><b>${esc(r.name)}</b> <span class="muted small">${esc(r.country || "US")}</span><div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" data-stop>${esc(r.url.replace(/^https?:\/\//, ""))}</a></div></td>
         <td><span class="tier ${r.tier}">${TIER[r.tier] || r.tier}</span></td>
         <td>${rep ? `<span class="pill lv-${rep.level}">${rep.score} · ${esc(rep.level_label)}</span>` : `<span class="muted small">${r.enabled ? "核验中…" : "未核验（已停用）"}</span>`}</td>
         <td class="small num">${f.domain_created ? f.domain_created.slice(0, 4) + " 年" : "—"}${f.wayback_first ? `<div class="muted">存档自 ${String(f.wayback_first).slice(0, 4)}</div>` : ""}</td>
         <td class="small">${esc(loc) || "—"}</td>
-        <td>${r.enabled ? `<span class="st ${r.status || ""}">${st[r.status] || "未抓取"}</span>` : '<span class="st">已停用</span>'}${r.enabled && r.status && r.status !== "ok" ? `<span class="st-msg">${esc(r.msg || "").slice(0, 60)}</span>` : ""}</td>
+        <td>${r.enabled ? `<span class="st ${r.status === "empty" ? "unverified" : r.status || ""}">${crawlStatusLabel(r.status)}</span>` : '<span class="st">已停用</span>'}${r.enabled && r.status && r.status !== "ok" ? `<span class="st-msg">${esc(r.msg || "").slice(0, 60)}</span>` : ""}${r.enabled ? ` <button class="link-btn small" data-act="crawl-one" data-rid="${esc(r.id)}" data-stop title="单独抓取这家网站的全部分类">重抓</button>` : ""}</td>
         <td class="num">${r.n?.toLocaleString() ?? "—"}</td><td class="small muted">${ago(r.last_ok)}</td></tr>
         <tr class="expand hidden" id="rep-${i}"><td colspan="8">${catsHTML(r)}${ddHTML(r)}${rep ? `<div class="dd">${reportHTML(rep)}</div>` : ""}</td></tr>`;
     }).join("")}</tbody></table></div>`;
+}
+function filterTrustRows() {
+  const q = ($("#rt-filter")?.value || "").trim().toLowerCase();
+  $$("#retailer-table tr[data-row]").forEach((tr) => {
+    const stOk = S.trustFilter === "all" || tr.dataset.st === S.trustFilter;
+    const hit = stOk && (!q || tr.dataset.q.includes(q));
+    tr.classList.toggle("hidden", !hit);
+    if (!hit) { $("#rep-" + tr.dataset.row).classList.add("hidden"); tr.classList.remove("open"); }
+  });
 }
 function bindTrust() {
   $("#app").addEventListener("submit", async (e) => {
@@ -1376,6 +1439,22 @@ function bindTrust() {
   };
   $("#app").addEventListener("click", async (e) => {
     if (S.route === "trust") {
+      const tf = e.target.closest("[data-tf]");
+      if (tf) {
+        S.trustFilter = tf.dataset.tf;
+        $$(".st-filters [data-tf]").forEach((b) => b.classList.toggle("on", b === tf));
+        filterTrustRows();
+        return;
+      }
+      const actBtn = e.target.closest("[data-act]");
+      if (actBtn?.dataset.act === "crawl-failed") {
+        startCrawl(null, { mode: "failed" });
+        return;
+      }
+      if (actBtn?.dataset.act === "crawl-one") {
+        startCrawl(null, { ids: [actBtn.dataset.rid] });
+        return;
+      }
       if (e.target.closest("[data-stop]")) return;
       const row = e.target.closest("tr[data-row]");
       if (row) toggleRow(row);
@@ -1399,12 +1478,7 @@ function bindTrust() {
   });
   $("#app").addEventListener("input", (e) => {
     if (S.route !== "trust" || e.target.id !== "rt-filter") return;
-    const q = e.target.value.trim().toLowerCase();
-    $$("#retailer-table tr[data-row]").forEach((tr) => {
-      const hit = !q || tr.dataset.q.includes(q);
-      tr.classList.toggle("hidden", !hit);
-      if (!hit) { $("#rep-" + tr.dataset.row).classList.add("hidden"); tr.classList.remove("open"); }
-    });
+    filterTrustRows();
   });
 }
 
@@ -1463,8 +1537,10 @@ function sizeApply() {
   toast(`已筛选：${r.len[0]}–${r.len[1]}cm，腰宽 ${r.waist[0]}–${r.waist[1]}mm`);
 }
 async function saveSettings() {
+  const workers = Math.max(1, Math.min(32, num($("#st-workers")?.value) ?? 16));
   const body = { sales_tax_pct: num($("#st-tax").value) ?? 0, notify_desktop: $("#st-notify").checked,
-    auto_crawl_hours: num($("#st-auto").value) ?? 24, intl_cache_days: num($("#st-cache").value) ?? 3 };
+    auto_crawl_hours: num($("#st-auto").value) ?? 24, intl_cache_days: num($("#st-cache").value) ?? 3,
+    crawl_workers: workers, browser_fallback: $("#st-browser")?.checked ?? true };
   S.meta.settings = await api("/api/settings", { method: "PUT", body });
   toast("设置已保存");
 }
@@ -1570,7 +1646,9 @@ function renderGuide() {
             <label>销售税 %（估算到手价）<input id="st-tax" inputmode="decimal" value="${esc(st.sales_tax_pct ?? 6.25)}"></label>
             <label>滑雪自动更新间隔（小时，0 = 关）<input id="st-auto" inputmode="numeric" value="${esc(st.auto_crawl_hours ?? 24)}"></label>
             <label>日本价格缓存（天）<input id="st-cache" inputmode="numeric" value="${esc(st.intl_cache_days ?? 3)}"></label>
+            <label>抓取并发线程数（1–32）<input id="st-workers" inputmode="numeric" value="${esc(st.crawl_workers ?? 16)}"></label>
             <label class="switch" style="align-self:end;height:42px"><input type="checkbox" id="st-notify" ${st.notify_desktop !== false ? "checked" : ""}>降价时弹 Windows 通知</label>
+            <label class="switch" style="align-self:end;height:42px"><input type="checkbox" id="st-browser" ${st.browser_fallback !== false ? "checked" : ""}>强反爬时启用浏览器回退</label>
           </div>
           <div class="sizer-actions"><button class="btn" data-act="save-settings">${ic("check", 16)}保存设置</button></div></section>
       </div>
@@ -1587,16 +1665,90 @@ function renderGuide() {
   }
 }
 
+// ================================================================ 型号横向对比
+function toggleCmp(key) {
+  const idx = S.cmp.findIndex((x) => x.k === key);
+  if (idx >= 0) {
+    S.cmp.splice(idx, 1);
+  } else {
+    if (S.cmp.length >= 4) { toast("最多同时对比 4 个型号"); return; }
+    const fam = S.cat?.families?.find((f) => f.k === key);
+    if (!fam) return;
+    const r = famPass(fam, S.f, null) || { fam, best: { o: fam.o[0], p: fam.o[0]?.p }, off: 0, msrp: null, stores: new Set(fam.o.map((x) => x.r)).size, offers: fam.o.map((o) => ({ o, p: o.p })) };
+    S.cmp.push({ k: key, cat: S.catId, fam, r });
+  }
+  $$(`[data-cmp="${CSS.escape ? CSS.escape(key) : key}"]`).forEach((b) => {
+    const on = S.cmp.some((x) => x.k === key);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on);
+    b.textContent = on ? "✓ 已选" : "+ 对比";
+  });
+  renderCmpBar();
+}
+function renderCmpBar() {
+  const bar = $("#cmp-bar");
+  if (!bar) return;
+  if (!S.cmp.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+  bar.classList.remove("hidden");
+  bar.innerHTML = `<span>已选 <b>${S.cmp.length}</b> 款</span>
+    <div class="cmp-pills">${S.cmp.map((x) => `<span class="cmp-pill"><span>${esc((x.fam.b ? x.fam.b + " " : "") + x.fam.m)}</span><button type="button" data-cmp-rm="${esc(x.k)}" aria-label="移除">×</button></span>`).join("")}</div>
+    <button class="btn btn-sm" type="button" data-cmp-go ${S.cmp.length < 2 ? "disabled" : ""}>对比 (${S.cmp.length})</button>
+    <button class="link-btn small" type="button" style="color:inherit;opacity:.8" data-cmp-clear>清空</button>`;
+}
+function openCompare() {
+  if (S.cmp.length < 2) return;
+  const cols = S.cmp;
+  const row = (label, fn) => `<tr><th>${label}</th>${cols.map((c) => `<td>${fn(c)}</td>`).join("")}</tr>`;
+  const table = `<div class="rtable-wrap"><table class="otable cmp-table">
+    <thead><tr><th>项目</th>${cols.map((c) => `<td><b>${esc((c.fam.b ? c.fam.b + " " : "") + c.fam.m)}</b><div class="small muted">${GENDER[c.fam.g] || ""}</div></td>`).join("")}</tr></thead>
+    <tbody>
+      ${row("最低价", (c) => `<b>${usd(c.r.best.p)}</b>${origBadge(c.r.best.o)}${c.r.off ? ` <span class="pct cheaper">−${c.r.off}%</span>` : ""}`)}
+      ${row("官方原价", (c) => c.r.msrp ? usd(c.r.msrp) : "—")}
+      ${row("最低价商家", (c) => esc(retName(c.r.best.o.r)))}
+      ${row("比价网站数", (c) => `${c.r.stores} 家`)}
+      ${row("规格/参数", (c) => {
+        const sp = c.fam.sp || {};
+        const ps = [];
+        if (c.fam.t) ps.push(TYPE[c.fam.t]);
+        if (c.fam.w) ps.push(`腰宽 ${c.fam.w}mm`);
+        if (sp.flex) ps.push(`Flex ${sp.flex}`);
+        if (sp.last) ps.push(`楦宽 ${sp.last}`);
+        if (sp.din) ps.push(`DIN ${sp.din[0]}–${sp.din[1]}`);
+        return esc(ps.join(" · ") || "—");
+      })}
+      ${row("特征", (c) => esc((c.fam.ft || []).map(featLabel).join(" · ") || "—"))}
+      ${row("有货尺码", (c) => {
+        const zs = [...new Set(c.r.offers.flatMap((x) => x.o.z.filter((z) => z[1]).map((z) => z[0])))];
+        return esc(zs.slice(0, 10).join(", ") || "均码/未提供");
+      })}
+      ${row("操作", (c) => `<button class="btn-plain btn-sm" data-open="${esc(c.k)}">查看详情</button>`)}
+    </tbody></table></div>`;
+  showDrawer(dBar("横向对比", `对比 ${cols.length} 个型号`) + `<section class="d-sec" style="border-top:0">${table}</section>`);
+}
+
 // ================================================================ 抓取进度
-async function startCrawl(categories = null) {
-  categories = categories || sectionInfo().categories;
+function fmtElapsed(iso) {
+  if (!iso) return "";
+  const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m ? `${m}m${s}s` : `${s}s`;
+}
+async function startCrawl(categories = null, opts = {}) {
+  const body = {};
+  if (opts.mode) body.mode = opts.mode;
+  else if (opts.ids) body.ids = opts.ids;
+  else body.categories = categories || sectionInfo().categories;
   try {
-    const r = await api("/api/crawl", { method: "POST", body: categories ? { categories } : {} });
-    if (!r.started) toast("已经在更新中");
-    else if (categories) toast(`开始更新：${categories.map(catName).join("、")}`);
-    $("#btn-crawl").disabled = true;
-    delete $("#crawl-pop").dataset.dismissed;
-    pollCrawl();
+    const r = await api("/api/crawl", { method: "POST", body });
+    if (!r.started) toast(r.reason === "no_failed" ? "目前没有需要重抓的异常网站 ✓" : "已经在更新中");
+    else if (opts.mode === "failed") toast("开始重抓全部异常/拦截网站");
+    else if (opts.ids) toast(`开始更新：${opts.ids.join(", ")}`);
+    else if (body.categories) toast(`开始更新：${body.categories.map(catName).join("、")}`);
+    if (r.started) {
+      $("#btn-crawl").disabled = true;
+      delete $("#crawl-pop").dataset.dismissed;
+      pollCrawl();
+    }
   } catch (e) { toast("启动失败：" + e.message); }
 }
 async function pollCrawl() {
@@ -1605,22 +1757,26 @@ async function pollCrawl() {
   const pop = $("#crawl-pop");
   const rs = Object.entries(st.retailers || {});
   const done = rs.filter(([, r]) => !["queued", "running"].includes(r.status)).length;
+  const cOk = rs.filter(([, r]) => r.status === "ok").length;
+  const cPart = rs.filter(([, r]) => r.status === "partial").length;
+  const cFail = rs.filter(([, r]) => ["error", "blocked", "robots", "empty"].includes(r.status)).length;
+  const totalItems = rs.reduce((s, [, r]) => s + (r.n || 0), 0);
   const order = { running: 0, queued: 1 };
   rs.sort((a, b) => (order[a[1].status] ?? 2) - (order[b[1].status] ?? 2));
   pop.innerHTML = `<div class="cp-head">${st.running ? '<span class="loading-dot"></span>' : ic("check", 18)}<b>${st.running ? "正在更新数据" : "更新完成"}</b>
-      <span class="n">${done}/${rs.length}</span><button class="icon-btn" style="width:30px;height:30px" data-dismiss aria-label="关闭进度">${ic("x", 15)}</button></div>
+      <span class="n">${done}/${rs.length}${st.started_at ? " · " + fmtElapsed(st.started_at) : ""}</span><button class="icon-btn" style="width:30px;height:30px" data-dismiss aria-label="关闭进度">${ic("x", 15)}</button></div>
     <div class="cp-bar"><i style="width:${rs.length ? ((done / rs.length) * 100).toFixed(1) : 0}%"></i></div>
-    <div class="note" style="margin:0 0 4px">同站请求间隔至少 1.5 秒；耗时取决于本次分类和网站数量，可以关掉这个框继续浏览。</div>
-    <div class="cp-list">${rs.map(([id, r]) => `<div class="row"><span><span class="dot ${r.status}"></span>${esc(r.name || id)}</span><span class="muted">${r.n || 0}${r.status === "running" && r.msg ? " · " + esc(r.msg.replace("正在抓：", "")) : ""}${r.status === "error" || r.status === "blocked" ? " · " + esc((r.msg || "").slice(0, 24)) : ""}</span></div>`).join("")}</div>`;
+    <div class="cp-stats"><span>已抓取 <b>${totalItems.toLocaleString()}</b></span><span>正常 ${cOk}</span>${cPart ? `<span>部分 ${cPart}</span>` : ""}${cFail ? `<span>异常 ${cFail}</span>` : ""}</div>
+    <div class="cp-list">${rs.map(([id, r]) => `<div class="row"><span><span class="dot ${r.status === "empty" ? "unverified" : r.status}"></span>${esc(r.name || id)}</span><span class="muted">${r.n || 0}${r.status === "running" && r.msg ? " · " + esc(r.msg.replace("正在抓：", "")) : ""}${["error", "blocked", "robots", "partial", "empty"].includes(r.status) ? " · " + crawlStatusLabel(r.status) + " · " + esc((r.msg || "").slice(0, 20)) : ""}</span></div>`).join("")}</div>`;
   if (st.running) {
     if (!pop.dataset.dismissed) pop.classList.remove("hidden");
-    setTimeout(pollCrawl, 2500);
+    setTimeout(pollCrawl, 2000);
   } else {
     $("#btn-crawl").disabled = false;
     S.data = {};  // 数据变了，清空分类缓存
     await reloadAll();
     toast("数据已更新 ✓");
-    setTimeout(() => pop.classList.add("hidden"), 5000);
+    setTimeout(() => pop.classList.add("hidden"), 6000);
   }
 }
 
@@ -1730,6 +1886,25 @@ function chrome() {
     <p>数据只保存在你的电脑上 · 遵守各网站 robots.txt · 每个网站请求间隔 ≥ 1.5 秒 · 价格以各网站实时页面为准</p>
     <a href="${GITHUB}" target="_blank" rel="noopener noreferrer">${ic("github", 16)}GitHub</a></div>`;
   applyTheme(localStorage.getItem("sd.theme") || "auto");
+  const curSel = $("#cur-sel");
+  if (curSel) {
+    curSel.value = S.cur || "USD";
+    curSel.addEventListener("change", () => {
+      S.cur = curSel.value || "USD";
+      try { localStorage.setItem("sd.cur", JSON.stringify(S.cur)); } catch (e) { /* ignore */ }
+      if (S.route === "deals" && S.cat) renderDeals();
+      else if (S.route === "watch") renderWatch();
+      if (S.detail) renderDetail();
+      renderCmpBar();
+      toast(`显示币种：${S.cur}`, 1400);
+    });
+  }
+  $("#cmp-bar")?.addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-cmp-rm]");
+    if (rm) { toggleCmp(rm.dataset.cmpRm); return; }
+    if (e.target.closest("[data-cmp-clear]")) { S.cmp = []; renderCmpBar(); if (S.route === "deals" && S.cat) renderGrid(); return; }
+    if (e.target.closest("[data-cmp-go]")) openCompare();
+  });
   $("#btn-theme").addEventListener("click", (e) => {
     const order = ["auto", "light", "dark"], cur = e.currentTarget.dataset.theme;
     const next = order[(order.indexOf(cur) + 1) % order.length];

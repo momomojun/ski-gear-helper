@@ -39,7 +39,15 @@
     </label>
     <nav class="nav" id="nav" aria-label="主导航"></nav>
     <div class="top-actions">
-      <button id="btn-crawl" class="btn btn-ghost" title="从各网站抓取全部分类的最新价格（约 30 分钟，可以继续浏览）"></button>
+      <select id="cur-sel" class="cur-sel" aria-label="显示币种" title="切换界面显示币种（按最新汇率换算）">
+        <option value="USD">$ USD</option>
+        <option value="CNY">¥ CNY</option>
+        <option value="EUR">€ EUR</option>
+        <option value="GBP">£ GBP</option>
+        <option value="CAD">C$ CAD</option>
+        <option value="JPY">円 JPY</option>
+      </select>
+      <button id="btn-crawl" class="btn btn-ghost" title="从各网站抓取全部分类的最新价格（可以继续浏览）"></button>
       <span id="last-crawl" class="muted small"></span>
       <button id="btn-theme" class="icon-btn" type="button"></button>
     </div>
@@ -57,6 +65,7 @@
     <div id="drawer-body"></div>
   </aside>
 </div>
+<div id="cmp-bar" class="cmp-bar hidden" role="region" aria-label="型号对比"></div>
 <div id="crawl-pop" class="crawl-pop hidden" role="status" aria-live="polite"></div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 <script src="icons.js"></script>

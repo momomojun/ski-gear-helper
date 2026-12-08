@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterator
 from typing import Callable
 
+from ..currency import parse_money, resolve_currency as _resolve_currency
 from ..models import RawProduct, SizeOption
 from ..net import Fetcher
 
@@ -34,13 +35,8 @@ def parse_cm(label: str | None) -> int | None:
     return val if 60 <= val <= 215 else None
 
 
-def to_float(x) -> float | None:
-    if x in (None, "", "0", 0, "0.00"):
-        return None
-    try:
-        return round(float(str(x).replace(",", "").replace("$", "").strip()), 2)
-    except ValueError:
-        return None
+def to_float(x, currency_hint: str | None = None) -> float | None:
+    return parse_money(x, currency_hint=currency_hint)
 
 
 class Adapter:
@@ -59,6 +55,20 @@ class Adapter:
         self.cfg = cfg
         self.fetcher = fetcher
         self.log = log
+        self.complete = True
+        self.incomplete_reasons: list[str] = []
+        self.fetch_errors: list[Exception] = []
+
+    def mark_incomplete(self, reason: str) -> None:
+        self.complete = False
+        if reason not in self.incomplete_reasons:
+            self.incomplete_reasons.append(reason)
+
+    def record_fetch_error(self, error: Exception) -> None:
+        """保留类型供调度器区分反爬、robots 与错误，同时允许尝试其余入口。"""
+        self.fetch_errors.append(error)
+        self.mark_incomplete("部分请求失败")
+        self.log(f"[{self.rid}/{self.category}] 请求失败：{type(error).__name__}: {error}")
 
     @property
     def rid(self) -> str:
@@ -72,6 +82,10 @@ class Adapter:
     def category(self) -> str:
         """这次抓取的分类（由调度器根据 retailers.toml 里的 [retailers.categories.<分类>] 设置）。"""
         return self.cfg.get("category", "ski")
+
+    def resolve_currency(self, detected: str | None = None) -> str:
+        """按 显式覆盖 > 检测币种 > 配置币种 > USD 的顺序确定商品币种。"""
+        return _resolve_currency(detected, self.cfg.get("currency"), self.cfg.get("currency_override"))
 
     def wanted(self, title: str, product_type: str | None = None) -> bool:
         """抓取时的初筛：这个商品要不要（最终属于哪个分类由调度器用 categories.assign 统一判定）。

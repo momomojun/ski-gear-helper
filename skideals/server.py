@@ -104,7 +104,19 @@ def api_meta():
 @app.post("/api/crawl")
 def api_crawl(body: dict = Body(default={})):
     from .sections import SKI_CATEGORIES
-    return {"started": crawl.start_background(body.get("ids") or None, body.get("categories") or list(SKI_CATEGORIES))}
+    ids = body.get("ids") or None
+    mode = body.get("mode")
+    if mode == "failed" and not ids:
+        with db.connect() as conn:
+            ids = [r["id"] for r in conn.execute(
+                "SELECT id FROM retailers WHERE enabled=1 AND (last_status IS NULL OR last_status != 'ok')"
+            )]
+        if not ids:
+            return {"started": False, "reason": "no_failed"}
+    cats = body.get("categories")
+    if cats is None and not ids:
+        cats = list(SKI_CATEGORIES)
+    return {"started": crawl.start_background(ids, cats)}
 
 
 @app.get("/api/crawl/status")

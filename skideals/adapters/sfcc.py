@@ -663,7 +663,7 @@ class ChristySportsAdapter(SFCCAdapter):
             title=title,
             price=price,
             compare_at=compare_at,
-            currency="USD",
+            currency=self.resolve_currency(),
             vendor=brand,
             product_type=cls,
             tags=[x for x in (cls, t["season"] and f"season {t['season']}") if x],
