@@ -220,11 +220,17 @@ def test_confirm_requires_tty_or_yes():
 @pytest.fixture
 def fake_gh(monkeypatch):
     calls = []
+    old = "skideals-data-2026-10-01-aaaaaaaaaaaa.tar.gz"   # release 里更早的一版，发布后应被删掉
 
     def run(cmd, check=True):
         calls.append(cmd)
-        rc = 1 if cmd[1:3] == ["release", "view"] else 0   # release 还不存在 → 走 create
-        return subprocess.CompletedProcess(cmd, rc, "", "")
+        out, rc = "", 0
+        if cmd[1:3] == ["release", "view"]:
+            if "--json" in cmd:
+                out = "\n".join([old, old + ".sha256", "manifest.json", "skideals-data.tar.gz"])
+            else:
+                rc = 1   # release 还不存在 → 走 create
+        return subprocess.CompletedProcess(cmd, rc, out, "")
 
     monkeypatch.setattr(release, "check_gh", lambda: "gh")
     monkeypatch.setattr(release, "_run", run)
@@ -246,17 +252,39 @@ def test_publish_cancelled_keeps_local_pack(packed, fake_base, fake_gh, tmp_path
 def test_publish_yes_uploads_dated_and_latest(packed, fake_base, fake_gh, tmp_path):
     _, rel = packed
     r = release.publish(REPO, tmp_path / "out", yes=True, **quiet)
+    unique = f"skideals-data-2026-10-20-{rel['sha256'][:12]}.tar.gz"
     assert r["status"] == "published"
     assert r["urls"]["data-latest"] == f"https://github.com/{REPO}/releases/download/data-latest/skideals-data.tar.gz"
+    assert r["urls"]["data-2026-10-20"].endswith("/data-2026-10-20/" + unique)
     creates = [c for c in fake_gh if c[1:3] == ["release", "create"]]
     assert [c[3] for c in creates] == ["data-2026-10-20", "data-latest"]
     assert all("--latest=false" in c for c in creates)
-    uploads = [c for c in fake_gh if c[1:3] == ["release", "upload"]]
-    assert all(c[5] == REPO and c[6] == "--clobber" for c in uploads)
-    dated = {Path(p).name for p in uploads[0][7:]}
-    latest = {Path(p).name for p in uploads[1][7:]}
-    assert dated == {"skideals-data-2026-10-20.tar.gz", "skideals-data-2026-10-20.tar.gz.sha256", "manifest.json"}
-    assert latest == {"skideals-data.tar.gz", "skideals-data.tar.gz.sha256", "manifest.json", release.SKILL_ZIP}
+    uploads = [(c[3], {Path(p).name for p in c[7:]}) for c in fake_gh if c[1:3] == ["release", "upload"]]
+    assert all(c[5] == REPO and c[6] == "--clobber" for c in fake_gh if c[1:3] == ["release", "upload"])
+    # 每个 release：先传数据文件，最后单独传 manifest.json
+    assert uploads == [
+        ("data-2026-10-20", {unique, unique + ".sha256"}),
+        ("data-2026-10-20", {"manifest.json"}),
+        ("data-latest", {unique, unique + ".sha256", "skideals-data.tar.gz", "skideals-data.tar.gz.sha256",
+                         release.SKILL_ZIP}),
+        ("data-latest", {"manifest.json"}),
+    ]
+    deleted = [(c[3], c[4]) for c in fake_gh if c[1:3] == ["release", "delete-asset"]]
+    old = "skideals-data-2026-10-01-aaaaaaaaaaaa.tar.gz"
+    assert sorted(deleted) == sorted([(t, n) for t in ("data-2026-10-20", "data-latest") for n in (old, old + ".sha256")])
+
+
+def test_pull_uses_manifest_archive_name(packed, fake_base, tmp_path):
+    """manifest 指向按内容命名的压缩包；固定文件名那份过期（CDN 缓存）也不影响 pull。"""
+    _, rel = packed
+    d = _fake_release(fake_base, rel)
+    unique = f"skideals-data-2026-10-20-{rel['sha256'][:12]}.tar.gz"
+    shutil.copyfile(rel["path"], d / unique)
+    (d / release.LATEST_ARCHIVE).write_bytes(b"stale")
+    m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    m["archive"] = unique
+    (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    assert release.pull(REPO, db_path=tmp_path / "x.db", **quiet)["status"] == "imported"
 
 
 def test_summary_compares_with_previous_latest(packed):

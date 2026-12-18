@@ -6,11 +6,12 @@
     python -m skideals release publish [--repo o/r] 用 gh 上传到 Release：data-<数据日期>（按日期留档）+ data-latest（滚动、覆盖）
     python -m skideals release pull [--repo o/r]    下载最新数据包 → 校验 sha256 → 导入本地数据库（已有数据先备份）
 
-Release 里的文件：
-    data-<日期>/   skideals-data-<日期>.tar.gz、skideals-data-<日期>.tar.gz.sha256、manifest.json
-    data-latest/  skideals-data.tar.gz、skideals-data.tar.gz.sha256、manifest.json（文件名固定，部署方可以写死下载链接）、
+Release 里的文件（<包> = skideals-data-<日期>-<sha256 前 12 位>.tar.gz，按内容命名，永不覆盖）：
+    data-<日期>/   <包>、<包>.sha256、manifest.json
+    data-latest/  同上，另加固定文件名的 skideals-data.tar.gz（+ .sha256，部署方可以写死下载链接）、
                   ski-gear-crawl-skill.zip（AI 抓价技能包）
-manifest.json = 快照的 manifest（数据日期、各表行数…）+ archive / sha256 / size。
+manifest.json = 快照的 manifest（数据日期、各表行数、每个文件的 sha256…）+ archive（指向 <包>）/ sha256 / size / stats。
+上传顺序：先传压缩包，最后传 manifest.json；之后删掉更早的 <包>（保留上一版）。
 
 压缩包里只有一个 snapshot/ 目录，内容和 `snapshot export` 完全一样（不含关注 / 提醒 / 设置）。
 下载只用标准库（urllib）；公开仓库的 Release 下载不需要 token。上传用 GitHub 官方的 gh 命令行。
@@ -232,6 +233,20 @@ def _ensure_release(gh: str, repo: str, tag: str, title: str, notes: str) -> Non
     _run([gh, "release", "create", tag, "-R", repo, "--title", title, "--notes", notes, "--latest=false"])
 
 
+_ARCHIVE_RE = re.compile(r"^skideals-data-.+-[0-9a-f]{12}\.tar\.gz(\.sha256)?$")
+
+
+def _upload(gh: str, repo: str, tag: str, files: list[Path], manifest: Path, keep: set) -> None:
+    """先传数据文件，最后传 manifest.json；然后删掉这个 release 里更早的按内容命名的旧压缩包。"""
+    _run([gh, "release", "upload", tag, "-R", repo, "--clobber", *map(str, files)])
+    _run([gh, "release", "upload", tag, "-R", repo, "--clobber", str(manifest)])
+    r = _run([gh, "release", "view", tag, "-R", repo, "--json", "assets", "-q", ".assets[].name"], check=False)
+    keep_names = {n for k in keep if k for n in (k, k + ".sha256")}
+    for name in (r.stdout or "").split():
+        if _ARCHIVE_RE.match(name) and name not in keep_names:
+            _run([gh, "release", "delete-asset", tag, name, "-R", repo, "-y"], check=False)
+
+
 def summary(rel: dict, repo: str, previous: dict | None, latest: bool = True) -> str:
     """发布前的摘要：给人确认用（命令行和 AI 技能都展示这一段）。"""
     st = rel.get("stats") or {}
@@ -305,35 +320,37 @@ def publish(repo: str | None = None, out_dir: Path | str | None = None, latest: 
         return {"status": "cancelled", "path": rel["path"]}
     day = rel.get("data_day") or "unknown"
     archive = Path(rel["path"])
+    # manifest 指向的压缩包用“日期 + sha256 前 12 位”命名：内容不同名字就不同，不会被覆盖，
+    # 刚发布时 CDN 还缓存着旧的同名文件也不会让 manifest 和压缩包对不上。manifest 最后上传。
+    unique = f"skideals-data-{day}-{rel['sha256'][:12]}.tar.gz"
     manifest = {k: v for k, v in rel.items() if k != "path"}
+    keep = {unique, (previous or {}).get("archive")}   # 再留上一版：缓存里的旧 manifest 还能下载到对应的包
     urls = {}
     with tempfile.TemporaryDirectory(prefix="skideals-publish-") as tmp:
         tmp = Path(tmp)
+        shutil.copyfile(archive, tmp / unique)
+        _write_text(tmp / (unique + ".sha256"), f"{rel['sha256']}  {unique}\n")
+        _write_text(tmp / "manifest.json", json.dumps({**manifest, "archive": unique}, ensure_ascii=False, indent=1) + "\n")
+        data = [tmp / unique, tmp / (unique + ".sha256")]
         tag = f"data-{day}"
-        mf = tmp / "dated" / "manifest.json"
-        mf.parent.mkdir()
-        _write_text(mf, json.dumps(manifest, ensure_ascii=False, indent=1) + "\n")
-        sha = archive.with_name(archive.name + ".sha256")
         log(f"上传到 {repo} 的 {tag}…")
         _ensure_release(gh, repo, tag, f"数据 {day}", _notes(rel, tag))
-        _run([gh, "release", "upload", tag, "-R", repo, "--clobber", str(archive), str(sha), str(mf)])
-        urls[tag] = asset_url(repo, tag, archive.name).replace(_base_url(), "https://github.com")
+        _upload(gh, repo, tag, data, tmp / "manifest.json", keep)
+        urls[tag] = f"https://github.com/{repo}/releases/download/{tag}/{unique}"
         if latest:
-            # data-latest 用固定文件名：复制一份改名再传（gh 的 #label 只改显示名，不改下载文件名）
+            # 另外放一份固定文件名的，部署方可以写死下载链接（gh 的 #label 只改显示名，不改文件名，所以复制改名）
             d = tmp / "latest"
             d.mkdir()
             shutil.copyfile(archive, d / LATEST_ARCHIVE)
             _write_text(d / (LATEST_ARCHIVE + ".sha256"), f"{rel['sha256']}  {LATEST_ARCHIVE}\n")
-            _write_text(d / "manifest.json", json.dumps({**manifest, "archive": LATEST_ARCHIVE},
-                                                        ensure_ascii=False, indent=1) + "\n")
-            files = [d / LATEST_ARCHIVE, d / (LATEST_ARCHIVE + ".sha256"), d / "manifest.json"]
+            extra = [d / LATEST_ARCHIVE, d / (LATEST_ARCHIVE + ".sha256")]
             try:
-                files.append(build_skill_zip(d))
+                extra.append(build_skill_zip(d))
             except ReleaseError as e:
                 log(f"⚠ 技能包没打进去：{e}")
             log(f"上传到 {repo} 的 {LATEST_TAG}…")
             _ensure_release(gh, repo, LATEST_TAG, "最新数据", _notes(rel, LATEST_TAG))
-            _run([gh, "release", "upload", LATEST_TAG, "-R", repo, "--clobber", *map(str, files)])
+            _upload(gh, repo, LATEST_TAG, data + extra, tmp / "manifest.json", keep)
             urls[LATEST_TAG] = f"https://github.com/{repo}/releases/download/{LATEST_TAG}/{LATEST_ARCHIVE}"
     for t, u in urls.items():
         log(f"已发布 {t}：{u}")
