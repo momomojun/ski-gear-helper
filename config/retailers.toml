@@ -1991,3 +1991,71 @@ url = "https://www.sport-conrad.com"
 adapter = "schema_org"
 tier = "european"
 price_match = "德国阿尔卑斯百年老牌高山滑雪与野雪巡回大牌专营店"
+
+# ---- 2026-12-18 新增（调研见 due_diligence.json；check-site 分数见 PR 说明）
+
+[[retailers]]
+id = "gearwest"
+name = "Gear West"
+country = "US"
+currency = "USD"
+url = "https://gearwest.com"
+adapter = "shopify"
+tier = "B"
+collections = ["alpine-skis"]
+# Long Lake, MN specialty ski shop since 1991 (Gear West Alpine since 2012). Large cross-country range is out of scope; only alpine collections.
+
+[[retailers]]
+id = "eriks"
+name = "ERIK'S Bike Board Ski"
+country = "US"
+currency = "USD"
+url = "https://www.eriksbikeshop.com"
+adapter = "shopify"
+tier = "B"
+collections = ["downhill-skis"]
+# Midwest chain since 1977 (Erik Saltvold), ~30 stores in MN/WI/IL/IA/SD/KS/AR. Bike shop too: only winter collections are configured.
+
+[[retailers]]
+id = "outdoorsports"
+name = "Outdoor Sports Center"
+country = "US"
+currency = "USD"
+url = "https://outdoorsports.com"
+adapter = "shopify"
+tier = "B"
+collections = ["skis"]
+# Wilton, CT family ski shop (80 Danbury Rd), BBB A+.
+
+[[retailers]]
+id = "mountainhigh"
+name = "Mountain High Outfitters"
+country = "US"
+currency = "USD"
+url = "https://mountainhighoutfitters.com"
+adapter = "shopify"
+tier = "B"
+collections = []
+# Birmingham, AL outdoor chain since 1999 (~20 stores in the Southeast). Apparel/accessories only.
+
+[[retailers]]
+id = "wildhorn"
+name = "Wildhorn Outfitters"
+country = "US"
+currency = "USD"
+url = "https://www.wildhornoutfitters.com"
+adapter = "shopify"
+tier = "brand"
+collections = []
+# Utah goggle/helmet brand founded 2015 (US Ski Team supplier). Goggles/helmets only.
+
+[[retailers]]
+id = "spy"
+name = "SPY Optic"
+country = "US"
+currency = "USD"
+url = "https://www.spyoptic.com"
+adapter = "shopify"
+tier = "brand"
+collections = []
+# Goggle brand since 1994 (Carlsbad, CA); Bolle Brands 2019, now Safilo. Snow goggles/helmets only.
