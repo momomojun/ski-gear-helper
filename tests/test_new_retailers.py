@@ -14,7 +14,8 @@ NEW_RETAILERS = [
 ]
 
 # 品牌展示型无自营电商或防爬严格站
-DISABLED_NEW_RETAILERS = {"blizzard-tecnica", "nordica", "sierra", "mammut", "hoka", "curated", "ekosport"}
+DISABLED_NEW_RETAILERS = {"blizzard-tecnica", "nordica", "sierra", "mammut", "hoka", "curated", "ekosport",
+                          "backcountry", "steepandcheap", "levelnine", "sportconrad"}   # 2026-12-18 复查：真反爬挑战
 
 
 def test_new_retailers_exist_and_enabled():

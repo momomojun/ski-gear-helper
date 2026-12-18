@@ -1401,9 +1401,9 @@ async function renderTrust() {
         <td>${rep ? `<span class="pill lv-${rep.level}">${rep.score} · ${esc(rep.level_label)}</span>` : `<span class="muted small">${r.enabled ? "核验中…" : "未核验（已停用）"}</span>`}</td>
         <td class="small num">${f.domain_created ? f.domain_created.slice(0, 4) + " 年" : "—"}${f.wayback_first ? `<div class="muted">存档自 ${String(f.wayback_first).slice(0, 4)}</div>` : ""}</td>
         <td class="small">${esc(loc) || "—"}</td>
-        <td>${r.enabled ? `<span class="st ${r.status === "empty" ? "unverified" : r.status || ""}">${crawlStatusLabel(r.status)}</span>` : '<span class="st">已停用</span>'}${r.enabled && r.status && r.status !== "ok" ? `<span class="st-msg">${esc(r.msg || "").slice(0, 60)}</span>` : ""}${r.enabled ? ` <button class="link-btn small" data-act="crawl-one" data-rid="${esc(r.id)}" data-stop title="单独抓取这家网站的全部分类">重抓</button>` : ""}</td>
+        <td>${r.enabled ? `<span class="st ${r.status === "empty" ? "unverified" : r.status || ""}">${crawlStatusLabel(r.status)}</span>` : `<span class="st">已停用</span>${r.disabled_reason ? `<span class="st-msg" title="${esc(r.disabled_reason)}">${r.disabled_on ? esc(r.disabled_on) + "：" : ""}${esc(r.disabled_reason.slice(0, 60))}</span>` : ""}`}${r.enabled && r.status && r.status !== "ok" ? `<span class="st-msg">${esc(r.msg || "").slice(0, 60)}</span>` : ""}${r.enabled ? ` <button class="link-btn small" data-act="crawl-one" data-rid="${esc(r.id)}" data-stop title="单独抓取这家网站的全部分类">重抓</button>` : ""}</td>
         <td class="num">${r.n?.toLocaleString() ?? "—"}</td><td class="small muted">${ago(r.last_ok)}</td></tr>
-        <tr class="expand hidden" id="rep-${i}"><td colspan="8">${catsHTML(r)}${ddHTML(r)}${rep ? `<div class="dd">${reportHTML(rep)}</div>` : ""}</td></tr>`;
+        <tr class="expand hidden" id="rep-${i}"><td colspan="8">${!r.enabled && r.disabled_reason ? `<p class="note">停用原因（${esc(r.disabled_on || "")}）：${esc(r.disabled_reason)}</p>` : ""}${catsHTML(r)}${ddHTML(r)}${rep ? `<div class="dd">${reportHTML(rep)}</div>` : ""}</td></tr>`;
     }).join("")}</tbody></table></div>`;
 }
 function filterTrustRows() {

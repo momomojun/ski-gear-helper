@@ -1,50 +1,39 @@
 """Danner 官网（www.danner.com，Magento 2；LaCrosse Footwear 旗下，母公司 ABC-Mart）。
 
-分类页 HTML 只是 JS 外壳，价格不在 HTML 里；数据来自 Magento 自带的 GraphQL 接口，用 GET（可缓存，和前端一样）：
-    /graphql?query={products(filter:{category_id:{eq:"498"}},pageSize:50,currentPage:1){total_count page_info{…}
-        items{sku name url_key url_suffix small_image{url} price_range{…}
-              ... on ConfigurableProduct{configurable_options{…} variants{attributes{code label} product{sku stock_status price_range{…}}}}}}}
-- 分类 id 用 categoryList(filters:{url_path:{eq:"men/hike"}}) 查：men/hike = 498（141 个），women/hike = 509（110 个）
-- 一个颜色一个 ConfigurableProduct（name 里带颜色："Women's MTN45 Mid GTX Ash/Timber Wolf"）
-- 变体属性：sizes（"9"、"9.5"）+ wth（"Men's D - Medium"、"Men's EE - Wide"、"Women's M - Medium"、"Women's W - Wide"）
-  每个变体有 stock_status（IN_STOCK / OUT_OF_STOCK）和自己的 regular_price / final_price（打折时 final < regular）
-- name 里带颜色；颜色属性 color 是选项 id，用 customAttributeMetadata 查一次 id → 名称，标题里去掉颜色
-  （"Men's MTN45 Mid GTX Smoky Olive" → 标题 "Men's MTN45 Mid GTX"，颜色 "Smoky Olive"；原名称存在 extra["site_title"]），
-  这样同型号不同颜色能归到一组比价
-- Hike 分类里混有打猎款（"Skyridge Mossy Oak"）：用 exclude_title 正则去掉
+2026-12-18 起：原来用的 Magento `/graphql` 接口被 Cloudflare 托管挑战（403 + `cf-mitigated: challenge`），不再请求它。
+分类页 HTML（/men/hike、/women/hike；robots 允许）照常 200，但商品网格是前端用 Constructor.io 渲染的：
+页面里的 `Lfi_ConstructorUi/js/view/plp` 配置写明了 browse 方式（group_id = "danner-2016/men/hike"）、
+公开的前端 key、全局预过滤条件（websites=1，排除不可见商品）、隐藏字段（regular/final price 等）。
+所以这里只做页面前端自己做的事：
+    1. 读分类页 HTML，从里面取 key / 分组 / 预过滤 / 隐藏字段 / 价格字段名（不写死在代码里）；
+    2. 调同一个 browse 接口：https://ac.cnstrc.com/browse/group_id/<分组>?key=…&pre_filter_expression=…&fmt_options[hidden_fields]=…
+不枚举别的接口，不碰 /graphql；ac.cnstrc.com 没有 robots.txt（404）。这个接口如果也出现挑战 / 403，
+Fetcher 会抛 BlockedError，按“被挡”处理（不再换路）。
 
-尺码 label："Men's 9 D" / "Men's 9 EE" / "Women's 9 Medium" / "Women's 9 Wide"——楦宽字母能被尺码解析器识别的
-（D、EE、B…）用字母；女款的 M / W 字母会和男码 / 女码简写混淆，改用后面的单词（Medium / Wide）。
-网站没写尺码是 US，所以默认不填 shoe_size_system；cfg 写了 shoe_size_system = "US" 才填。
-
-robots.txt：只禁止 /customer/、/checkout/cart、/catalogsearch；/graphql 允许，没有 Crawl-delay。
+接口没有尺码和库存，所以 sizes 为空、available 未知（None）。
+价格：final_price（现价）/ regular_price（原价），字段名以页面 attributeMap 为准。
+一个颜色一个商品（data.id = 原来 GraphQL 的 sku，external_id 不变）；标题里去掉颜色，同型号不同颜色归到一组比价。
+Hike 分类里混有打猎款（"Skyridge Mossy Oak"）：用 exclude_title 正则去掉。
 
 配置（config/categories.toml）：
   [danner.hiking_shoe]
-  pages = [{ category_id = 498, gender = "men", name = "men/hike" }, { category_id = 509, gender = "women", name = "women/hike" }]
+  pages = [{ path = "/men/hike", gender = "men" }, { path = "/women/hike", gender = "women" }]
   exclude_title = "Mossy Oak|Realtree|Kryptek|Optifade"
 """
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
-from ..footwear import UNKNOWN, shoe_width
-from ..net import BlockedError, FetchError
-from .base import Adapter, RawProduct, SizeOption, to_float
+from ..net import FetchError
+from .base import Adapter, RawProduct, to_float
 
-_PAGE = 50
-_MAX_PAGES = 20
-_QUERY = """{products(filter:{category_id:{eq:"%s"}},pageSize:%d,currentPage:%d){total_count page_info{total_pages current_page}
-items{__typename sku name color url_key url_suffix stock_status small_image{url}
-price_range{minimum_price{regular_price{value currency} final_price{value currency}}}
-... on ConfigurableProduct{configurable_options{attribute_code label values{value_index label}}
-variants{attributes{code label value_index} product{sku stock_status
-price_range{minimum_price{regular_price{value} final_price{value}}}}}}}}}"""
-
-
-_COLORS = '{customAttributeMetadata(attributes:[{attribute_code:"color",entity_type:"4"}]){items{attribute_options{value label}}}}'
+API = "https://ac.cnstrc.com"
+PER_PAGE = 100
+MAX_PAGES = 10
+_DECODER = json.JSONDecoder()
 
 
 def split_color(name: str, color: str | None) -> str:
@@ -59,139 +48,115 @@ def split_color(name: str, color: str | None) -> str:
     return rest if len(rest) >= 3 else name
 
 
-def query_url(base: str, category_id, page: int, size: int = _PAGE) -> str:
-    q = " ".join((_QUERY % (category_id, size, page)).split())
-    return f"{base}/graphql?query={quote(q, safe='')}"
+def _json_after(html: str, key: str):
+    i = html.find(f'"{key}":')
+    if i < 0:
+        return None
+    try:
+        return _DECODER.raw_decode(html, i + len(key) + 3)[0]
+    except ValueError:
+        return None
 
 
-def _prices(node: dict) -> tuple[float | None, float | None]:
-    mp = ((node or {}).get("price_range") or {}).get("minimum_price") or {}
-    return to_float((mp.get("final_price") or {}).get("value")), to_float((mp.get("regular_price") or {}).get("value"))
+def parse_plp_config(html: str) -> dict | None:
+    """分类页 → 前端 Constructor browse 配置；页面里找不到就返回 None。"""
+    key = _json_after(html, "apiKey")
+    name, value = _json_after(html, "filterName"), _json_after(html, "filterValue")
+    if not (isinstance(key, str) and key.startswith("key_") and name and value):
+        return None
+    attrs = _json_after(html, "attributeMap") or {}
+    return {
+        "key": key,
+        "filter_name": name,
+        "filter_value": value,
+        "pre_filter": _json_after(html, "globalPreFilters"),
+        "hidden_fields": list(dict.fromkeys(_json_after(html, "hiddenFields") or [])),
+        "regular_field": attrs.get("regular_price") or attrs.get("price") or "price",
+        "final_field": attrs.get("final_price") or attrs.get("special_price") or "price",
+        "name_field": attrs.get("name") or "name",
+        "url_suffix": _json_after(html, "urlSuffix") or ".html",
+    }
 
 
-def width_label(width: str | None) -> tuple[str, str | None]:
-    """"Men's D - Medium" → ("Men's", "D")；"Women's M - Medium" → ("Women's", "Medium")；"Women's W - Wide" → ("Women's", "Wide")。"""
-    s = str(width or "").strip()
-    m = re.match(r"(Men's|Women's|Unisex|Kids?'?s?)?\s*([A-Z0-9]+)?\s*(?:-\s*(.+))?$", s, re.I)
-    if not s or not m:
-        return "", None
-    basis, code, word = (m.group(1) or ""), m.group(2), (m.group(3) or "").strip() or None
-    if code and shoe_width(code) != UNKNOWN:
-        return basis, code
-    if word and shoe_width(word) != UNKNOWN:
-        return basis, word
-    return basis, s if not basis else s[len(basis):].strip() or None
-
-
-def size_label(size: str, width: str | None) -> str:
-    basis, w = width_label(width)
-    return " ".join(x for x in (basis, str(size).strip(), w) if x)
+def browse_url(conf: dict, page: int, per_page: int = PER_PAGE) -> str:
+    q = [("key", conf["key"]), ("page", str(page)), ("num_results_per_page", str(per_page))]
+    if conf.get("pre_filter"):
+        q.append(("pre_filter_expression", json.dumps(conf["pre_filter"], separators=(",", ":"))))
+    q += [("fmt_options[hidden_fields]", f) for f in conf.get("hidden_fields") or []]
+    return f"{API}/browse/{quote(conf['filter_name'], safe='')}/{quote(conf['filter_value'], safe='')}?{urlencode(q)}"
 
 
 class DannerAdapter(Adapter):
     platform = "danner"
 
-    def _colors(self) -> dict[str, str]:
-        """颜色属性的 选项 id → 名称（一次请求，约 27 KB）；失败就不拆颜色。"""
-        try:
-            data = self.fetcher.get_json(f"{self.base_url}/graphql?query={quote(_COLORS, safe='')}")
-            items = ((data.get("data") or {}).get("customAttributeMetadata") or {}).get("items") or []
-            return {str(o.get("value")): str(o.get("label")).strip() for it in items
-                    for o in it.get("attribute_options") or [] if o.get("label")}
-        except (FetchError, ValueError, AttributeError) as e:
-            self.log(f"[{self.rid}] 颜色表获取失败（标题保留颜色）：{e}")
-            return {}
-
-    def _items(self, category_id) -> Iterator[dict]:
-        size = int(self.cfg.get("page_size", _PAGE))
-        for page in range(1, _MAX_PAGES + 1):
-            data = self.fetcher.get_json(query_url(self.base_url, category_id, page, size))
-            if not isinstance(data, dict) or (data.get("errors") and not data.get("data")):
-                raise BlockedError(self.base_url + "/graphql", None, f"GraphQL 错误：{str(data.get('errors'))[:200]}")
-            prods = (data.get("data") or {}).get("products") or {}
-            items = prods.get("items") or []
+    def _results(self, conf: dict) -> Iterator[dict]:
+        per = int(self.cfg.get("page_size", PER_PAGE))
+        for page in range(1, MAX_PAGES + 1):
+            data = self.fetcher.get_json(browse_url(conf, page, per))
+            res = (data or {}).get("response") or {}
+            items = res.get("results") or []
             yield from items
-            info = prods.get("page_info") or {}
-            if not items or page >= int(info.get("total_pages") or 1):
-                break
+            total = int(res.get("total_num_results") or 0)
+            if not items or page * per >= total:
+                return
+        self.mark_incomplete(f"达到分页预算 {MAX_PAGES}")
 
     def fetch(self) -> Iterator[RawProduct]:
         skip = re.compile(self.cfg["exclude_title"], re.I) if self.cfg.get("exclude_title") else None
         seen: dict[str, RawProduct] = {}
-        self.colors = self._colors()
         for spec in self.cfg.get("pages") or []:
-            cid, gender = spec["category_id"], spec.get("gender")
-            n = total = 0
-            for item in self._items(cid):
-                total += 1
-                sku = str(item.get("sku") or "")
-                if not sku:
-                    continue
-                if sku in seen:   # 同一个商品出现在男女两个分类 = 中性款
-                    if gender and seen[sku].gender_hint not in (None, gender):
-                        seen[sku].gender_hint = "unisex"
-                    continue
-                name = " ".join(str(item.get("name") or "").split())
-                if not name or (skip and skip.search(name)) or not self.wanted(name):
-                    continue
-                raw = self._to_raw(item, name, gender)
-                if raw:
-                    seen[sku] = raw
+            path, gender = spec["path"], spec.get("gender")
+            try:
+                conf = parse_plp_config(self.fetcher.get_html(self.base_url + path))
+                if conf is None:
+                    raise FetchError(self.base_url + path, None, "分类页里没有 Constructor browse 配置（网站可能改版）")
+                n = total = 0
+                for item in self._results(conf):
+                    total += 1
+                    raw = self._to_raw(item.get("data") or {}, conf, gender, skip)
+                    if raw is None:
+                        continue
+                    old = seen.get(raw.external_id)
+                    if old is not None:   # 同一个商品出现在男女两个分类 = 中性款
+                        if gender and old.gender_hint not in (None, gender):
+                            old.gender_hint = "unisex"
+                        continue
+                    seen[raw.external_id] = raw
                     n += 1
-            self.log(f"[{self.rid}] {self.category} {spec.get('name') or cid}: {total} 个商品，收 {n} 个")
+                self.log(f"[{self.rid}] {self.category} {path}: {total} 个商品，收 {n} 个")
+            except FetchError as e:
+                self.record_fetch_error(e)
         yield from seen.values()
 
-    def _to_raw(self, item: dict, name: str, gender: str | None) -> RawProduct | None:
-        url = f"{self.base_url}/{item.get('url_key')}{item.get('url_suffix') or '.html'}"
-        color = getattr(self, "colors", {}).get(str(item.get("color")))
-        title = split_color(name, color)
-        sizes: list[SizeOption] = []
-        rows, widths = [], set()
-        for v in item.get("variants") or []:
-            attrs = {a.get("code"): a.get("label") for a in v.get("attributes") or []}
-            size = attrs.get("sizes") or attrs.get("size")
-            if not size:
-                continue
-            width = attrs.get("wth") or attrs.get("width")
-            label = size_label(size, width)
-            prod = v.get("product") or {}
-            price, regular = _prices(prod)
-            avail = prod.get("stock_status") == "IN_STOCK"
-            cmp_ = regular if regular and price and regular > price + 0.5 else None
-            sizes.append(SizeOption(label=label, cm=self.size_cm(label), available=avail, price=price,
-                                    compare_at=cmp_, url=url, color=color))
-            widths.add(width_label(width)[1])
-            rows.append({"sku": prod.get("sku"), "size": size, "width": width, "label": label,
-                         "available": avail, "price": price, "regular": regular})
-        price, regular = _prices(item)
-        if sizes:
-            pool = [s for s in sizes if s.available and s.price] or [s for s in sizes if s.price]
-            if pool:
-                best = min(pool, key=lambda s: s.price)
-                price, regular = best.price, best.compare_at
+    def _to_raw(self, d: dict, conf: dict, gender: str | None, skip) -> RawProduct | None:
+        pid = str(d.get("id") or "").strip()
+        name = " ".join(str(d.get(conf["name_field"]) or d.get("name_default_danner") or "").split())
+        if not pid or not name or (skip and skip.search(name)) or not self.wanted(name):
+            return None
+        price = to_float(d.get(conf["final_field"]))
+        regular = to_float(d.get(conf["regular_field"]))
         if not price:
             return None
-        extra = {"variants": rows, "site_title": name, "colors": [color] if color else [], "options": [o.get("label") for o in item.get("configurable_options") or []]}
-        if widths - {None}:
-            extra["shoe_widths"] = sorted(widths - {None})
-        if len(widths) == 1 and None not in widths:
-            extra["shoe_width"] = next(iter(widths))
+        color = (d.get("color_global") or "").strip() or None
+        url_key = d.get("url_key_global")
+        url = f"{self.base_url}/{url_key}{conf['url_suffix']}" if url_key else self.base_url
+        extra = {"site_title": name, "colors": [color] if color else []}
+        if d.get("model_name_global"):
+            extra["model_name"] = d["model_name_global"]
         if self.cfg.get("shoe_size_system"):
             extra["shoe_size_system"] = self.cfg["shoe_size_system"]
-        img = (item.get("small_image") or {}).get("url")
         return RawProduct(
             retailer_id=self.rid,
-            external_id=str(item["sku"]),
+            external_id=pid,
             url=url,
-            title=title,
+            title=split_color(name, color),
             price=price,
             compare_at=regular if regular and regular > price + 0.5 else None,
             currency="USD",
             vendor="Danner",
-            product_type=item.get("__typename"),
-            image=img,
-            sizes=sizes,
-            available=any(s.available for s in sizes) if sizes else item.get("stock_status") == "IN_STOCK",
+            product_type=d.get("product_class_global"),
+            image=d.get("image_url"),
+            available=None,
             gender_hint=gender,
             category=self.category,
             extra=extra,
