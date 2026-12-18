@@ -1501,7 +1501,7 @@ collections = ["ski-base-layers"]
 "girls-ski-base-layers" = { gender = "kids" }
 
 [spyder.glove]
-collections = ["gloves"]
+collections = ["gloves-mittens"]   # 2026-12：gloves 的 products.json 变空了，商品挪到 gloves-mittens
 [spyder.glove.hints]
 "mens-gloves-1" = { gender = "men" }
 "womens-gloves-1" = { gender = "women" }
@@ -4601,8 +4601,11 @@ categories = [{ path = "/us/en/products/men/jackets", gender = "men" }, { path =
 enabled = false
 [merrell.hiking_shoe]
 categories = [{ path = "/US/en/mens-hiking-boots-shoes/", gender = "men" }, { path = "/US/en/womens-hiking-boots-shoes/", gender = "women" }]
+trust_page = true   # 品牌自己整理的分类页：标题多是 "Moab 3 Mid GORE-TEX" 这种没有品类词的，不当混装页丢掉
 [merrell.trail_shoe]
-categories = [{ path = "/US/en/mens-trail-running-shoes/", gender = "men" }, { path = "/US/en/womens-trail-running-shoes/", gender = "women" }]
+# 2026-12：旧地址 /US/en/mens-trail-running-shoes/ 已 404，官网改成 men-footwear-trail-running
+categories = [{ path = "/US/en/men-footwear-trail-running/", gender = "men" }, { path = "/US/en/women-footwear-trail-running/", gender = "women" }]
+trust_page = true
 
 [altra.ski]
 enabled = false
