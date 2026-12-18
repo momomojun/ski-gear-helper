@@ -122,23 +122,51 @@ def read_manifest(snap_dir: Path | str | None = None) -> dict:
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
 
 
+def _has_listings(db_path: Path) -> bool:
+    if not db_path.exists():
+        return False
+    c = sqlite3.connect(db_path)
+    try:
+        return bool(c.execute("SELECT COUNT(*) FROM listings").fetchone()[0])
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        c.close()
+
+
 def bootstrap_if_empty(log=print) -> bool:
-    """本地还没有数据（新 clone / 新电脑）而仓库里有快照：先从快照还原，打开就能看到全部历史数据。"""
+    """本地还没有数据（新 clone / 新电脑）：先还原一份，打开就能看到全部历史数据。
+
+    优先下载 GitHub Release 上的最新数据包（release.py）；下载失败、或者仓库里的 snapshot/ 比它还新，就用 snapshot/。
+    SKIDEALS_OFFLINE=1 或 SKIDEALS_NO_RELEASE=1 时不联网，直接用 snapshot/。
+    """
     from .config import DB_PATH
+    db_path = Path(DB_PATH)
+    if _has_listings(db_path):
+        return False
+    local_day = read_manifest(SNAPSHOT_DIR).get("data_day") or ""
+    if not (os.environ.get("SKIDEALS_OFFLINE") or os.environ.get("SKIDEALS_NO_RELEASE")):
+        import shutil
+        import tempfile
+        from . import release
+        try:
+            rel = release.fetch_manifest(timeout=10)
+            if (rel.get("data_day") or "") >= local_day:
+                log(f"本地还没有数据，正在从 GitHub Release（{rel['repo']}）下载 {rel.get('data_day')} 的数据包…")
+                tmp = Path(tempfile.mkdtemp(prefix="skideals-bootstrap-"))
+                try:
+                    snap, _ = release.fetch_snapshot(tmp, rel=rel, log=log)
+                    import_(snap, db_path, log=log)
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+                return True
+            log(f"仓库里的 snapshot/（{local_day}）比 Release 数据包（{rel.get('data_day')}）新，用 snapshot/")
+        except Exception as e:   # 断网、还没发布过、校验失败……都退回仓库里的快照
+            log(f"从 GitHub Release 拿数据失败，改用仓库里的 snapshot/：{e}")
     if not (SNAPSHOT_DIR / "manifest.json").exists():
         return False
-    if DB_PATH.exists():
-        c = sqlite3.connect(DB_PATH)
-        try:
-            n = c.execute("SELECT COUNT(*) FROM listings").fetchone()[0]
-        except sqlite3.OperationalError:
-            n = 0
-        finally:
-            c.close()
-        if n:
-            return False
     log("本地还没有数据，正在从仓库里的 snapshot/ 还原（约 15 秒）…")
-    import_(SNAPSHOT_DIR, DB_PATH, log=log)
+    import_(SNAPSHOT_DIR, db_path, force=True, log=log)
     return True
 
 

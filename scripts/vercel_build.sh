@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Vercel 构建：从仓库里的 snapshot/ 还原数据库，生成在线只读版静态网站到 public/
+# Vercel 构建：优先用 GitHub Release 上的最新数据包（data-latest），拿不到再用仓库里的 snapshot/，生成在线只读版静态网站到 public/
+# 数据包从哪个仓库拿：环境变量 SKIDEALS_RELEASE_REPO（默认 momomojun/ski-gear-helper）
 # （vercel.json 里的 buildCommand 调用这个脚本；本地不用跑它，本地预览用 python -m skideals build-site）
 set -euo pipefail
 
@@ -13,4 +14,7 @@ echo "using $($PY --version)"
 # 用独立的虚拟环境装依赖，避免系统 Python 拒绝 pip 安装
 "$PY" -m venv /tmp/skideals-venv
 /tmp/skideals-venv/bin/python -m pip install -q --disable-pip-version-check -r requirements.txt
-/tmp/skideals-venv/bin/python -m skideals build-site --out public
+if ! /tmp/skideals-venv/bin/python -m skideals build-site --from-release --out public; then
+  echo "Release 数据包不可用，改用仓库里的 snapshot/"
+  /tmp/skideals-venv/bin/python -m skideals build-site --out public
+fi

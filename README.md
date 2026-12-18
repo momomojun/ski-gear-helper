@@ -13,7 +13,7 @@
 [![SQLite](https://img.shields.io/badge/SQLite-价格历史-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[快速开始](#快速开始) · [截图](#截图) · [功能一览](#功能一览) · [数据来源](#数据来源) · [抓取原则](#抓取原则) · [English](#english)
+[快速开始](#快速开始) · [截图](#截图) · [功能一览](#功能一览) · [数据来源](#数据来源) · [抓取原则](#抓取原则) · [数据从哪里来](#数据从哪里来github-release) · [English](#english)
 
 <img src="docs/images/home.png" alt="滑雪装备小帮手首页：按折扣排序的双板，上方是 22 个分类，左侧是尺码、价格、折扣筛选" width="900">
 
@@ -234,6 +234,9 @@ BLIZZARD ブリザード BLACK PEARL 88 (FLAT) 25-26 レディース   （日本
 .venv\Scripts\python -m skideals snapshot import           # snapshot/ → 数据库（已有数据时要加 --force，会先备份）
 .venv\Scripts\python -m skideals build-site --db data\skideals.db   # 本地生成在线版静态网站到 public/，预览用
 .venv\Scripts\python -m skideals publish                   # 导出快照 → 只提交 snapshot/ → 推送（Vercel 自动重新部署）
+.venv\Scripts\python -m skideals release pack              # 数据库 → data/release/ 数据包（tar.gz + sha256 + manifest.json）
+.venv\Scripts\python -m skideals release publish           # 上传到 GitHub Release（先显示摘要并确认，需要 gh）
+.venv\Scripts\python -m skideals release pull              # 下载最新数据包导入本地（已有数据先备份）
 .venv\Scripts\python -m pytest -q                          # 运行单元测试
 ```
 
@@ -248,10 +251,23 @@ powershell -ExecutionPolicy Bypass -File scripts\install_daily_task.ps1
 抓取只在维护者自己的电脑上进行；在线版是**定期发布的只读快照**，手机也能看：
 
 1. 本地抓取完成后运行 `python -m skideals publish`：把数据库导出成 `snapshot/`（按网站拆分的 JSON Lines 文本，每天只有变化的行不同），**只提交这个目录**并推送
-2. Vercel 收到推送后运行 `scripts/vercel_build.sh`：从 `snapshot/` 还原数据库 → 生成 `public/`（每个分类一个目录文件，型号详情按 40 个一组分片，约 5 分钟）
+2. Vercel 收到推送后运行 `scripts/vercel_build.sh`：优先下载 Release 上的最新数据包，拿不到再从 `snapshot/` 还原数据库 → 生成 `public/`（每个分类一个目录文件，型号详情按 40 个一组分片，约 5 分钟）
 3. 网页检测到自己是在线版，会隐藏“更新价格 / 关注降价 / 手动记价 / 检测任意网址 / 设置”这些需要本地服务的功能
 
 第一次部署：在 Vercel 里 **Add New → Project**，导入这个 GitHub 仓库，其他保持默认（`vercel.json` 里已经写好构建命令和输出目录）。之后每次 `publish` 都会自动更新。
+
+## 数据从哪里来（GitHub Release）
+
+价格由维护者在自己电脑上用 Python 爬虫抓取，打成数据包发布到本仓库的 [GitHub Release](https://github.com/momomojun/ski-gear-helper/releases)：
+`data-<日期>` 按日期留档，`data-latest` 始终是最新一版（文件名固定）。数据包里只有公开价格，不含关注 / 提醒 / 设置。
+
+- **普通用户**：什么都不用做。本地版第一次启动时自动下载最新数据包；下载失败再用仓库里的 `snapshot/`。之后想更新到最新：`python -m skideals release pull`
+- **维护者用 AI 抓价**：安装技能包后，对 Claude Code / Codex / Cursor 说“抓价”，它会跑爬虫、检查失败的网站并修解析代码（走 PR）、做质量检查、打包，
+  **给你看摘要、等你同意后**再发布。安装：把 [`skills/ski-gear-crawl/`](skills/ski-gear-crawl/SKILL.md) 整个目录复制到 `~/.claude/skills/`
+  （Codex：`~/.codex/skills/`；Cursor：项目里的 `.cursor/skills/`），或下载 `data-latest` 里的 `ski-gear-crawl-skill.zip` 解压到同一位置
+- **部署方**（自己托管在线版）：`python -m skideals build-site --from-release` 直接从 Release 生成静态站；也可以直接下载
+  <https://github.com/momomojun/ski-gear-helper/releases/download/data-latest/skideals-data.tar.gz>（同目录的 `manifest.json` 里有 sha256）。
+  换数据来源仓库：`--repo 拥有者/仓库名` 或环境变量 `SKIDEALS_RELEASE_REPO`
 
 ## 添加一个新网站
 
@@ -304,9 +320,11 @@ ski-gear-helper/
 │  ├─ crawl.py / db.py / fx.py  抓取调度 / SQLite 数据库 / 汇率
 │  ├─ alerts.py / notify.py     降价提醒 / Windows 通知
 │  ├─ snapshot.py / site.py     数据快照导出还原 / 生成在线版静态网站
+│  ├─ release.py                数据包：打包 / 发布到 GitHub Release / 下载导入
 │  └─ server.py                 本地网页服务（只监听 127.0.0.1）
 ├─ web/                         网页前端（原生 JS，无需构建）
 ├─ snapshot/                    公开数据快照（publish 生成；新 clone 第一次启动会自动还原）
+├─ skills/ski-gear-crawl/       AI 抓价技能包（SKILL.md，可单独复制安装）
 ├─ scripts/vercel_build.sh      在线版构建脚本（vercel.json 调用）
 ├─ docs/                        设计说明（项目梳理.md）和截图
 ├─ tests/                       单元测试（test_*.py）和各网站抓取器的联网测试（live_*.py）
@@ -359,6 +377,8 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python -m skideals serve --open
 ```
+
+**Where the data comes from** — The maintainer crawls prices locally with the bundled Python crawler and publishes a data pack to [GitHub Releases](https://github.com/momomojun/ski-gear-helper/releases) (`data-<date>` archives plus a rolling `data-latest`; public prices only, no personal data). The local app downloads the latest pack on first launch and falls back to the in-repo `snapshot/`; update later with `python -m skideals release pull`. Maintainers can install the AI crawl skill by copying [`skills/ski-gear-crawl/`](skills/ski-gear-crawl/SKILL.md) into `~/.claude/skills/` (or `~/.codex/skills/`, `.cursor/skills/`): it runs the crawler, fixes broken adapters via PRs, packs the data and publishes only after you confirm. Deployers can build the static site with `python -m skideals build-site --from-release` or download `https://github.com/momomojun/ski-gear-helper/releases/download/data-latest/skideals-data.tar.gz` directly (override the source with `--repo` or `SKIDEALS_RELEASE_REPO`).
 
 The first launch starts a ski-category crawl automatically; the page at <http://127.0.0.1:8765> fills in as data arrives. Outdoor has a separate on-demand update. Footwear keeps the stated size system, gender basis and width without Mondo or cross-system conversions.
 
