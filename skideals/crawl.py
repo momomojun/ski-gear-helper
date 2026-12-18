@@ -11,13 +11,14 @@ import sqlite3
 import threading
 import time
 import traceback
+from collections import Counter
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 
 from . import db
 from .adapters import get_adapter
 from .config import DATA_DIR, load_retailers
-from .net import BlockedError, Fetcher, RobotsDisallowed
+from .net import BlockedError, Fetcher, RateLimitedError, RobotsDisallowed
 from .normalize import normalize
 
 # 当前抓取进度（网页轮询 /api/crawl/status 读取）
@@ -221,6 +222,10 @@ def crawl_category(cfg: dict, cat: str, fetcher: Fetcher, seen: set | None = Non
         elif not complete:
             reasons = getattr(adapter, "incomplete_reasons", []) or ["抓取范围不完整"]
             kind, msg = "partial", msg + "；" + "；".join(reasons) + "；未抓到的商品保留原状态"
+    except RateLimitedError as e:
+        # 限流不是被挡：不熔断，这一轮记 partial，旧商品保留原状态，下一轮再抓
+        kind = "rate_limited"
+        msg = f"网站限流（429），{e.msg}：{e.url[:80]}"
     except (BlockedError, RobotsDisallowed) as e:
         kind = "blocked" if isinstance(e, BlockedError) else "robots"
         msg = ("被网站反爬拦截" if kind == "blocked" else "robots.txt 不允许") + f"：{e.url[:80]}"
@@ -233,6 +238,8 @@ def crawl_category(cfg: dict, cat: str, fetcher: Fetcher, seen: set | None = Non
             _write(rid, cat, items, started, False)
             if items:
                 kind, msg = "partial", f"已保存 {len(items)} 个商品；{msg}；未抓到的商品保留原状态"
+            elif kind == "rate_limited":
+                kind, msg = "partial", f"{msg}；未抓到的商品保留原状态"
         except Exception as e2:
             kind, msg = "error", f"保存失败：{type(e2).__name__}: {e2}；原始结果：{msg}"
             _log(f"[{rid}/{cat}] 保存失败：{e2}")
@@ -315,6 +322,7 @@ def crawl_one(cfg: dict, fetcher: Fetcher, categories: list[str] | None = None) 
         STATE["items"] = STATE.get("items", 0) + total
     _log(f"[{rid}] 全部分类完成：{msg}")
     return {"id": rid, "status": status, "n": total, "requests": own_fetcher.request_count if own_fetcher else 0,
+            "retry_stats": dict(own_fetcher.stats) if own_fetcher else {},
             "cats": [{k: v for k, v in r.items() if k not in ("meta", "_moved_into")} for r in results]}
 
 
@@ -375,11 +383,16 @@ def run_crawl(retailer_ids: list[str] | None = None, categories: list[str] | Non
         n_requests = fetcher.request_count + sum(r.get("requests", 0) for r in results)  # 加上单独限速网站自己的请求数
         with _LOCK:
             STATE["requests"] = n_requests
-        summary = {"results": results, "requests": n_requests, "categories": categories, "retailer_ids": retailer_ids}
+        retry_stats = Counter(getattr(fetcher, "stats", {}))
+        for r in results:
+            retry_stats.update(r.pop("retry_stats", None) or {})
+        summary = {"results": results, "requests": n_requests, "retry_stats": dict(retry_stats),
+                   "categories": categories, "retailer_ids": retailer_ids}
         with db.connect() as conn:
             conn.execute("UPDATE crawl_runs SET finished_at=?, status='done', summary_json=? WHERE id=?",
                          (db.now_iso(), json.dumps(summary, ensure_ascii=False), run_id))
-        _log(f"全部完成：{sum(r['n'] for r in results)} 个商品，{n_requests} 次请求")
+        _log(f"全部完成：{sum(r['n'] for r in results)} 个商品，{n_requests} 次请求"
+             + (f"（重试/放弃统计：{', '.join(f'{k} {v}' for k, v in sorted(retry_stats.items()))}）" if retry_stats else ""))
         _auto_push()
         return summary
     finally:
