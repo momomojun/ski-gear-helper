@@ -274,3 +274,11 @@ def test_old_year_rule():
     assert not OLD_YEAR_RE.search("K2 K2000 AT99S Skis 2026")      # 型号名里的数字不是年份
     assert not OLD_YEAR_RE.search("Atomic Redster G9 Revoshock S 183")
 
+
+
+def test_merrell_glove_shoe_models_are_not_gloves():
+    """Merrell 的赤足跑鞋叫 Vapor Glove / Trail Glove，在越野跑鞋页里不能被改判成手套。"""
+    from skideals.categories import assign
+    for title in ("Vapor Glove 7", "Trail Glove 8", "Vapor Glove 7 BOA®", "Vapor Glove 7 Leather"):
+        assert assign("trail_shoe", title, None, None, None, None, [], "Merrell")[0] == "trail_shoe", title
+    assert assign("trail_shoe", "Black Diamond Guide Gloves", None, None, None, None, [], None)[0] == "glove"

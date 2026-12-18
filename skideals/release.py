@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from contextlib import closing
@@ -372,7 +373,10 @@ def fetch_manifest(repo: str | None = None, tag: str = LATEST_TAG, timeout: floa
     try:
         with _open(url, timeout) as r:
             rel = json.loads(r.read().decode("utf-8"))
-    except Exception as e:   # 404（还没有发布过）/ 断网 / 超时 都归到这里
+    except urllib.error.HTTPError as e:
+        hint = "这个仓库还没有发布过数据包" if e.code == 404 else f"HTTP {e.code}"
+        raise ReleaseError(f"拿不到 {repo} 的数据包信息（{hint}）：{url}") from e
+    except Exception as e:   # 断网 / 超时 / 本地假 Release 里没有文件
         raise ReleaseError(f"拿不到 {repo} 的数据包信息（{url}）：{type(e).__name__}: {e}") from e
     if not rel.get("archive") or not rel.get("sha256"):
         raise ReleaseError(f"{url} 不是有效的数据包 manifest")

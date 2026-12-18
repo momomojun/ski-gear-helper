@@ -51,6 +51,17 @@ def test_health_save_and_check(tmp_path):
     assert [s["key"] for s in out["skip"]] == ["bbb/ski"] and out["repair_sites"] == ["aaa"]
 
 
+def test_health_separates_known_empty_from_regressions(tmp_path):
+    db, db2, base = tmp_path / "a.db", tmp_path / "b.db", tmp_path / "base.json"
+    _db(db, _items("aaa", 30), {"aaa": {"ski": {"status": "ok"}, "sock": {"status": "empty"}}})
+    _run(SCRIPTS / "health.py", "save", base, "--db", db)
+    # ski 抓不到了（原来 30 个），sock 一直是空的
+    _db(db2, _items("aaa", 30), {"aaa": {"ski": {"status": "empty"}, "sock": {"status": "empty"}}})
+    _, out = _run(SCRIPTS / "health.py", "check", base, "--db", db2)
+    assert [r["key"] for r in out["repair"]] == ["aaa/ski"]
+    assert [k["key"] for k in out["known_empty"]] == ["aaa/sock"]
+
+
 def test_verify_site_rules(tmp_path):
     cfg = tmp_path / "retailers.toml"
     cfg.write_text('[[retailers]]\nid = "aaa"\nname = "A"\nurl = "https://www.example.com"\n', encoding="utf-8")

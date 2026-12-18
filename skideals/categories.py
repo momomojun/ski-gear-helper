@@ -71,7 +71,7 @@ CATEGORIES: list[Category] = [
               r"ベースレイヤー|アンダーウェア|保暖内衣|排汗",
        strip=("baselayer", "base", "layer"), jp="スキー ベースレイヤー", cn="滑雪 速干 保暖内衣"),
     _C("glove", "手套", "服装", "apparel",
-       strong=r"\bgloves?\b|\bmitts?\b|\bmittens?\b|\btrigger\b|\blobster\b|3[- ]finger|グローブ|ミトン|手套",
+       strong=r"(?<!vapor )(?<!trail )\bgloves?\b|\bmitts?\b|\bmittens?\b|\btrigger\b|\blobster\b|3[- ]finger|グローブ|ミトン|手套",
        strip=("glove", "gloves", "ski", "snow"), jp="スキー グローブ", cn="滑雪手套"),
     _C("sock", "滑雪袜", "服装", "apparel", strong=r"\bsocks?\b|ソックス|袜",
        strip=("sock", "socks", "ski"), jp="スキー ソックス", cn="滑雪袜"),

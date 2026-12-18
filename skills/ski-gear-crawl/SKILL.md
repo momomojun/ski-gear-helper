@@ -30,6 +30,7 @@ description: 用 ski-gear-helper（滑雪装备小帮手）自带的 Python 爬�
 `git.clean=false` 时先问用户怎么处理那些改动，再 `git pull`。
 
 **2. 拿基线**：本地没有数据库或数据过期时运行 `PY -m skideals release pull`（不比本地新会自动跳过，覆盖前会备份）。
+如果提示这个仓库还没有发布过数据包（404）或者断网：本地已有数据库就直接用；没有就运行 `PY -m skideals snapshot import`，用仓库里的快照当基线。
 然后存基线：`PY <技能>/scripts/health.py save data/crawl-baseline.json`
 
 **3. 抓取**：默认抓全部（约 130 家网站，1–2 小时）：`PY -m skideals crawl`。用户指定时缩小范围：
@@ -41,7 +42,7 @@ description: 用 ski-gear-helper（滑雪装备小帮手）自带的 Python 爬�
 PY <技能>/scripts/health.py check data/crawl-baseline.json
 PY scripts/diagnose_coverage.py
 ```
-`health.py` 的 JSON 里，`skip` 是被拦截或 robots 禁止的（不修，只报告），`repair` 是要修的（状态 error / empty，或者商品数掉到基线 50% 以下）。
+`health.py` 的 JSON 里，`skip` 是被拦截或 robots 禁止的（不修，只报告），`repair` 是要修的（报错、原来有商品现在抓不到，或者商品数掉到基线 50% 以下），`known_empty` 是基线里本来就空的分类（不是这次坏的，汇报里一笔带过）。
 `diagnose_coverage.py` 的报告在 `data/diagnostics/`（`coverage-report.md` 汇总，`coverage-details.md` 有每个网站的报错和日志证据），用来定位原因。
 
 **5. 修复决策树**（对 `repair_sites` 里的每个网站；一次只修一个）：
@@ -52,6 +53,7 @@ PY scripts/diagnose_coverage.py
 解析错误 / 商品数骤降？        → 找 config/retailers.toml 里该网站的 adapter，改 skideals/adapters/<adapter>.py
                                 （礼貌地看 1–2 个真实页面；离线测试在 tests/test_adapter_*.py，联网样例在 tests/live_*.py）
 页面要登录 / 出验证码 / 被拦截？→ 不修（硬规则 2），记录原因
+接口整体变空（例如 Shopify 的 products.json 返回空列表、页面靠 JS 渲染）？→ 需要新写适配器，超出这次修复范围，记录原因
 ```
 每修一个：
 1. 加一条离线测试（把真实页面里的一小段 HTML / JSON 写进测试）。
