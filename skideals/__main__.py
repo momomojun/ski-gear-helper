@@ -185,7 +185,8 @@ def _crawl_running(db_path=None) -> bool:
     p = Path(db_path or DB_PATH)
     if not p.exists():
         return False
-    with sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True) as c:
+    from contextlib import closing
+    with closing(sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)) as c:
         try:
             run = c.execute("SELECT started_at FROM crawl_runs WHERE status='running' "
                             "AND started_at > datetime('now', 'localtime', '-6 hours') ORDER BY id DESC LIMIT 1").fetchone()

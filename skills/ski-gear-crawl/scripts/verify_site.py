@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 import sys
 import tomllib
 from pathlib import Path
@@ -44,7 +45,7 @@ def main() -> int:
     want = site(urlsplit(cfg[a.retailer]["url"]).netloc)
     base = json.loads(Path(a.baseline).read_text(encoding="utf-8"))
     base_ids = set(base.get("ids", {}).get(a.retailer, []))
-    with sqlite3.connect(f"file:{Path(a.db).resolve().as_posix()}?mode=ro", uri=True) as c:
+    with closing(sqlite3.connect(f"file:{Path(a.db).resolve().as_posix()}?mode=ro", uri=True)) as c:
         rows = c.execute("SELECT external_id, price, url FROM listings WHERE retailer_id=? AND active=1",
                          (a.retailer,)).fetchall()
     n = len(rows)

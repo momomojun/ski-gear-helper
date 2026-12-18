@@ -30,6 +30,7 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -88,7 +89,8 @@ SUSPECT_MIN_BASE = 20
 
 def data_stats(db_path: Path | str) -> dict:
     """发布前给人看的摘要：有数据的网站数、在架商品数、最近一次抓取失败的网站。"""
-    with sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True) as c:
+    # closing：sqlite3 的 with 只管事务不关连接；Windows 上连接不关，后面就没法替换 / 删除这个文件
+    with closing(sqlite3.connect(f"file:{Path(db_path).as_posix()}?mode=ro", uri=True)) as c:
         # 和网页一致：只算启用网站的在架商品
         sites, active = c.execute("SELECT COUNT(DISTINCT l.retailer_id), COUNT(*) FROM listings l "
                                   "JOIN retailers r ON r.id=l.retailer_id WHERE l.active=1 AND r.enabled=1").fetchone()
@@ -434,7 +436,7 @@ def local_data_day(db_path: Path | str) -> str | None:
     if not p.exists():
         return None
     try:
-        with sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True) as c:
+        with closing(sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)) as c:
             return (c.execute("SELECT MAX(last_seen) FROM listings").fetchone()[0] or "")[:10] or None
     except sqlite3.Error:
         return None

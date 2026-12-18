@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 from pathlib import Path
@@ -64,7 +65,7 @@ def main():
     out["db"] = {"path": str(db), "exists": db.exists()}
     if db.exists():
         try:
-            with sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True) as c:
+            with closing(sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True)) as c:
                 n, last = c.execute("SELECT COUNT(*), MAX(last_seen) FROM listings WHERE active=1").fetchone()
                 running = c.execute("SELECT COUNT(*) FROM crawl_runs WHERE status='running' AND "
                                     "started_at > datetime('now','localtime','-6 hours')").fetchone()[0]

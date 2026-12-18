@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
+from contextlib import closing
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -23,7 +24,7 @@ REPAIR = ("error", "empty")
 
 
 def read(db: Path) -> dict:
-    with sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True) as c:
+    with closing(sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True)) as c:
         enabled = {r[0]: json.loads(r[1] or "{}") for r in c.execute(
             "SELECT id, cats_json FROM retailers WHERE enabled=1")}
         counts = {f"{r[0]}/{r[1]}": r[2] for r in c.execute(
