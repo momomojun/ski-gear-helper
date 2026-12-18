@@ -80,6 +80,9 @@ def _write_text(path: Path, text: str) -> None:
 # ---------------------------------------------------------------- pack
 
 _FAILED = ("error", "blocked", "robots", "empty")
+# 发布前健康检查：某个 网站×分类 的在架商品比上一版 data-latest 掉到一半以下（且上一版至少 20 个）就算可疑
+SUSPECT_RATIO = 0.5
+SUSPECT_MIN_BASE = 20
 
 
 def data_stats(db_path: Path | str) -> dict:
@@ -92,7 +95,22 @@ def data_stats(db_path: Path | str) -> dict:
         failed = [{"id": r[0], "status": r[1], "msg": (r[2] or "")[:160]} for r in c.execute(
             f"SELECT id, last_status, last_msg FROM retailers WHERE enabled=1 AND last_status IN "
             f"({','.join('?' * len(_FAILED))}) ORDER BY id", _FAILED)]
-    return {"sites_with_data": sites, "enabled_sites": enabled, "active_listings": active, "failed_sites": failed}
+        by_site_cat = {f"{r[0]}/{r[1]}": r[2] for r in c.execute(
+            "SELECT l.retailer_id, l.category, COUNT(*) FROM listings l JOIN retailers r ON r.id=l.retailer_id "
+            "WHERE l.active=1 AND r.enabled=1 GROUP BY 1, 2 ORDER BY 1, 2")}
+    return {"sites_with_data": sites, "enabled_sites": enabled, "active_listings": active, "failed_sites": failed,
+            "by_site_cat": by_site_cat}
+
+
+def suspects(rel: dict, previous: dict | None) -> list[dict] | None:
+    """和上一版比，商品数骤降的 网站×分类。上一版没有分项统计时返回 None（无法比较）。"""
+    before = ((previous or {}).get("stats") or {}).get("by_site_cat")
+    if before is None:
+        return None
+    now = (rel.get("stats") or {}).get("by_site_cat") or {}
+    out = [{"key": k, "before": b, "now": now.get(k, 0)} for k, b in before.items()
+           if b >= SUSPECT_MIN_BASE and now.get(k, 0) < b * SUSPECT_RATIO]
+    return sorted(out, key=lambda x: (x["now"] - x["before"], x["key"]))
 
 
 def pack(db_path: Path | str | None = None, out_dir: Path | str | None = None, log=print) -> dict:
@@ -229,6 +247,16 @@ def summary(rel: dict, repo: str, previous: dict | None, latest: bool = True) ->
             lines.append(f"{repo} 当前 {LATEST_TAG} 的数据日期 {previous.get('data_day')}（旧版数据包没有商品统计，无法对比）")
     else:
         lines.append(f"{repo} 还没有 {LATEST_TAG}（或拿不到），这是第一版")
+    sus = suspects(rel, previous)
+    if sus:
+        lines.append(f"⚠⚠ 可疑：{len(sus)} 个 网站/分类 的在架商品比上一版掉到不足 {SUSPECT_RATIO:.0%}"
+                     f"（上一版 ≥ {SUSPECT_MIN_BASE} 个）——建议不发布，先查原因：")
+        lines += [f"     {x['key']}: {x['before']} → {x['now']}" for x in sus[:30]]
+        if len(sus) > 30:
+            lines.append(f"     …另有 {len(sus) - 30} 个")
+    elif previous:
+        lines.append("健康检查：" + ("上一版没有 网站×分类 统计，这次无法逐项比较" if sus is None
+                                    else "没有 网站/分类 的商品数骤降"))
     failed = st.get("failed_sites") or []
     lines.append(f"最近一次抓取失败的网站：{len(failed)} 家" + (
         "：" + "，".join(f"{f['id']}({f['status']})" for f in failed[:20]) + ("…" if len(failed) > 20 else "")
@@ -239,7 +267,7 @@ def summary(rel: dict, repo: str, previous: dict | None, latest: bool = True) ->
     return "\n".join(lines)
 
 
-def confirm(text: str, yes: bool = False, stdin=None, ask=input) -> bool:
+def confirm(text: str, yes: bool = False, stdin=None, ask=input, suspicious: bool = False) -> bool:
     """发布前必须有人明确同意：--yes 才跳过；不是交互终端又没 --yes 直接拒绝。"""
     if yes:
         return True
@@ -247,15 +275,16 @@ def confirm(text: str, yes: bool = False, stdin=None, ask=input) -> bool:
     if not (stdin and stdin.isatty()):
         raise ReleaseError("发布到 GitHub Release 需要确认，但当前不是交互终端；"
                            "确认无误后在终端里手动运行，或显式加 --yes")
+    question = "有可疑的商品数骤降，建议不发布。仍然要发布？[y/N] " if suspicious else "确认发布？[y/N] "
     try:
-        answer = ask(f"{text}\n\n确认发布？[y/N] ")
+        answer = ask(f"{text}\n\n{question}")
     except EOFError:
         return False
     return answer.strip().lower() in ("y", "yes")
 
 
 def publish(repo: str | None = None, out_dir: Path | str | None = None, latest: bool = True, yes: bool = False,
-            log=print, ask=input, stdin=None) -> dict:
+            allow_suspicious: bool = False, log=print, ask=input, stdin=None) -> dict:
     """把最近一次 pack 的数据包传到 GitHub Release（data-<日期> 和 data-latest）。默认先打印摘要并询问 y/N。"""
     rel = latest_pack(out_dir)
     repo = publish_repo(repo)
@@ -265,9 +294,13 @@ def publish(repo: str | None = None, out_dir: Path | str | None = None, latest: 
     except ReleaseError:
         previous = None
     text = summary(rel, repo, previous, latest)
+    suspicious = bool(suspects(rel, previous))
     if yes:
         log(text)
-    if not confirm(text, yes=yes, stdin=stdin, ask=ask):
+        if suspicious and not allow_suspicious:
+            raise ReleaseError("有可疑的商品数骤降（见上面的摘要），默认不发布。查过原因、确认数据没问题后，"
+                               "再加 --allow-suspicious 发布")
+    if not confirm(text, yes=yes, stdin=stdin, ask=ask, suspicious=suspicious):
         log(f"没有发布。数据包留在本地：{rel['path']}")
         return {"status": "cancelled", "path": rel["path"]}
     day = rel.get("data_day") or "unknown"

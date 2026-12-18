@@ -186,10 +186,13 @@ python3 -m venv .venv
 礼貌、合规，宁可少抓也不给网站添麻烦：
 
 - 遵守每个网站的 `robots.txt`（支持通配符规则和 Crawl-delay）
-- 同一网站的请求串行、间隔 ≥ 1.5 秒；一次全品类更新约 2,500 个请求（118 家网站并行）
+- 同一网站的请求串行：网页请求间隔 ≥ 1 秒、JSON 接口 ≥ 0.7 秒（另加随机抖动），robots.txt 的 Crawl-delay 和单站配置（部分网站 1.5–3 秒）只会更慢；
+  默认同时抓 16 家不同的网站（「设置」里可改）；一次全品类更新约 2,500 个请求
 - 网页解析类网站只对打折商品抓详情页（取尺码库存），每类有页数上限
 - 不破解验证码、不登录任何账号；被反爬拦截就如实显示“被拦截”，不绕过
-- 只供个人使用：数据只存在你自己的电脑上，本仓库不包含、也不公开发布任何抓到的数据
+- 发布的数据：维护者把抓到的**公开商品信息**（标题、价格、原价、尺码库存、商品链接和价格历史）以 `snapshot/` 和 GitHub Release 数据包的形式公开，
+  方便比价和自建在线版；你的关注列表、降价提醒和设置只存在自己电脑上，从不导出
+- 用途边界：数据只用于个人比价和查看价格走势，价格以各网站实时页面为准；请不要拿它做商业转售、大规模再分发或给网站添负担的高频抓取
 - **The House**（默认停用）：它的商品列表只存在于网页调用的 Algolia 搜索服务里，抓取器会读取 `/skis` 页面里公开的只读配置、每次更新发 1 个请求；
   它的 robots.txt 禁止抓取自己域名下的 `/search` 路径（严格说不适用于 Algolia 的域名，但属于灰色地带）。再加上人工调查结果是“谨慎”，所以默认关闭
 
@@ -367,7 +370,7 @@ ski-gear-helper/
 - **Binding helper**: package vs. buying the skis and bindings separately; bindings whose brake width fits your ski's waist.
 - **Japan / China reference prices** (kakaku.com auto-lookup; China recorded manually) with ECB exchange rates.
 - **Website trust checker** for fake ski outlet stores: domain age, Wayback Machine history, brand / retailer impersonation, too-good-to-be-true pricing, Shopify store location. Every retailer in the registry also has a manual due-diligence record with sources.
-- **Polite crawling**: obeys robots.txt (including Crawl-delay), ≥ 1.5 s between requests to the same site, never bypasses CAPTCHAs or anti-bot challenges, never logs in. No scraped data is included in this repository.
+- **Polite crawling**: obeys robots.txt (including Crawl-delay), requests to the same site are serial (≥ 1 s for pages, ≥ 0.7 s for JSON APIs, slower where robots.txt or per-site config asks), 16 sites in parallel by default, never bypasses CAPTCHAs or anti-bot challenges, never logs in. The maintainer publishes the public product data (titles, prices, sizes/stock, links, price history) as `snapshot/` and GitHub Release data packs for personal price comparison; your watchlist, alerts and settings are never exported.
 - Stack: Python 3.11+, FastAPI, SQLite, curl_cffi, selectolax (lexbor), vanilla JS (no build step).
 
 **Quick start** — Windows: double-click `start.bat`. macOS / Linux:

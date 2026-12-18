@@ -74,6 +74,8 @@ def main(argv: list[str] | None = None) -> int:
     rl.add_argument("--force", action="store_true", help="pack：抓取还在进行也打包；pull：本地数据不比它旧也覆盖（会先备份）")
     rl.add_argument("--yes", action="store_true", help="publish：不再询问，直接发布（给 CI 用）")
     rl.add_argument("--no-latest", action="store_true", help="publish：只发 data-<日期>，不更新 data-latest")
+    rl.add_argument("--allow-suspicious", action="store_true",
+                    help="publish --yes：健康检查发现商品数骤降时也发布（默认拒绝）")
     pt = sub.add_parser("push-turso", help="把本地数据推到 Turso 云端数据库")
     pt.add_argument("--full", action="store_true", help="忽略推送记录，所有行重推一遍")
     pb = sub.add_parser("publish", help="导出快照并提交、推送")
@@ -146,26 +148,33 @@ def _release(args) -> int:
         if args.action == "pack":
             if not args.force and _crawl_running(args.db):
                 return 1
-            release.pack(args.db, args.out)
+            rel = release.pack(args.db, args.out)
+            _print_summary(release, rel, args)
         elif args.action == "summary":
-            rel = release.latest_pack(args.out)
-            repo = release.publish_repo(args.repo)
-            try:
-                prev = release.fetch_manifest(repo, release.LATEST_TAG, timeout=15)
-            except release.ReleaseError:
-                prev = None
-            print(release.summary(rel, repo, prev, latest=not args.no_latest))
-            print(f"本地数据包：{rel['path']}")
+            _print_summary(release, release.latest_pack(args.out), args)
         elif args.action == "publish":
-            r = release.publish(args.repo, args.out, latest=not args.no_latest, yes=args.yes)
+            r = release.publish(args.repo, args.out, latest=not args.no_latest, yes=args.yes,
+                                allow_suspicious=args.allow_suspicious)
             return 0 if r["status"] == "published" else 1
         else:
             r = release.pull(args.repo, args.tag, args.db, force=args.force)
             print(json.dumps(r, ensure_ascii=False))
-    except (release.ReleaseError, FileNotFoundError) as e:
+    except (release.ReleaseError, FileNotFoundError, ValueError) as e:   # ValueError 含快照校验失败
         print(f"✗ {e}", file=sys.stderr)
         return 1
     return 0
+
+
+def _print_summary(release, rel: dict, args) -> None:
+    """发布前摘要（含和上一版 data-latest 的健康检查）；只读，不上传。"""
+    repo, prev = "（未指定仓库，用 --repo）", None
+    try:
+        repo = release.publish_repo(args.repo)
+        prev = release.fetch_manifest(repo, release.LATEST_TAG, timeout=15)
+    except release.ReleaseError:
+        pass   # 第一次发布 / 断网：摘要里会写“这是第一版”
+    print("\n" + release.summary(rel, repo, prev, latest=not args.no_latest))
+    print(f"本地数据包：{rel['path']}")
 
 
 def _crawl_running(db_path=None) -> bool:

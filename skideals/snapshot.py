@@ -10,9 +10,13 @@
 不导出的表：watchlist（关注）、alerts（降价提醒）、settings（设置）——这些是你本人的使用记录，不公开。
 
 文件格式：第一行 {"table": 表名, "columns": [列名…]}，之后每行一个 JSON 数组（顺序同列名）。
+
+manifest.json（format 2 起）记录每个文件的 sha256 和行数、每张表的列清单；导入前逐个核对，
+文件缺失、多出、内容被改或截断都拒绝导入（format 1 的老快照没有这些信息，照旧导入）。
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -23,7 +27,7 @@ from pathlib import Path
 from .config import ROOT
 
 SNAPSHOT_DIR = ROOT / "snapshot"
-FORMAT = 1
+FORMAT = 2
 
 # 表名 → (排序方式, 是否按网站拆分)
 _TABLES = {
@@ -39,6 +43,18 @@ _TABLES = {
 }
 PRIVATE_TABLES = ("watchlist", "alerts", "settings")
 _WARN_MB = 45  # GitHub 对 50 MB 以上的文件会警告，100 MB 以上拒收
+
+
+class SnapshotIntegrityError(ValueError):
+    """快照文件和 manifest.json 对不上（缺文件、多文件、内容被改、行数或列不一致）。"""
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def _safe(name: str) -> str:
@@ -73,15 +89,19 @@ def export(db_path: Path | str | None = None, out_dir: Path | str | None = None,
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=30)
     written: set[Path] = set()
     counts: dict[str, int] = {}
+    rows_by_file: dict[Path, tuple[str, int]] = {}
+    columns: dict[str, list[str]] = {}
     try:
         have = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for table, (order, split) in _TABLES.items():
             if table not in have:
                 continue
             cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+            columns[table] = cols
             if split is None:
                 p = out / f"{table}.jsonl"
                 counts[table] = _write(p, table, cols, conn.execute(f"SELECT * FROM {table} ORDER BY {order}"))
+                rows_by_file[p] = (table, counts[table])
                 written.add(p)
                 continue
             if table == "listings":
@@ -95,7 +115,9 @@ def export(db_path: Path | str | None = None, out_dir: Path | str | None = None,
             counts[table] = 0
             for g in groups:
                 p = out / table / f"{_safe(g)}.jsonl"
-                counts[table] += _write(p, table, cols, conn.execute(query, (g,)))
+                n = _write(p, table, cols, conn.execute(query, (g,)))
+                counts[table] += n
+                rows_by_file[p] = (table, n)
                 written.add(p)
         last_seen = conn.execute("SELECT MAX(last_seen) FROM listings").fetchone()[0]
     finally:
@@ -106,7 +128,10 @@ def export(db_path: Path | str | None = None, out_dir: Path | str | None = None,
             p.unlink()
     manifest = {"format": FORMAT, "exported_at": datetime.now().isoformat(timespec="seconds"),
                 "data_day": (last_seen or "")[:10] or None, "counts": counts,
-                "private_tables_excluded": list(PRIVATE_TABLES)}
+                "private_tables_excluded": list(PRIVATE_TABLES),
+                "tables": columns,
+                "files": {p.relative_to(out).as_posix(): {"table": t, "rows": n, "sha256": _sha256(p)}
+                          for p, (t, n) in sorted(rows_by_file.items())}}
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8",
                                        newline="\n")
     big = [(p, p.stat().st_size / 1e6) for p in written if p.stat().st_size > _WARN_MB * 1e6]
@@ -170,6 +195,33 @@ def bootstrap_if_empty(log=print) -> bool:
     return True
 
 
+def verify(snap_dir: Path | str) -> dict:
+    """按 manifest.json 核对快照目录，返回 manifest；对不上就抛 SnapshotIntegrityError。format 1 不核对。"""
+    src = Path(snap_dir)
+    manifest = read_manifest(src)
+    if int(manifest.get("format", 1)) > FORMAT:
+        raise SnapshotIntegrityError(f"快照格式 {manifest.get('format')} 比这份代码新（支持到 {FORMAT}），先更新代码")
+    if int(manifest.get("format", 1)) < 2:
+        return manifest
+    files, tables = manifest.get("files") or {}, manifest.get("tables") or {}
+    actual = {p.relative_to(src).as_posix() for p in src.rglob("*.jsonl")}
+    if set(files) != actual:
+        extra, missing = sorted(actual - set(files)), sorted(set(files) - actual)
+        raise SnapshotIntegrityError(f"快照文件和 manifest 不一致：缺少 {missing[:5]}，多出 {extra[:5]}")
+    for rel, meta in files.items():
+        p = src / rel
+        if _sha256(p) != meta.get("sha256"):
+            raise SnapshotIntegrityError(f"{rel} 的 sha256 和 manifest 不一致（文件被改动或损坏）")
+        with open(p, encoding="utf-8") as f:
+            head = json.loads(f.readline())
+            rows = sum(1 for line in f if line.strip())
+        if head.get("table") != meta.get("table") or head.get("columns") != tables.get(meta.get("table")):
+            raise SnapshotIntegrityError(f"{rel} 的表名或列和 manifest 不一致")
+        if rows != meta.get("rows"):
+            raise SnapshotIntegrityError(f"{rel} 有 {rows} 行，manifest 记录的是 {meta.get('rows')} 行")
+    return manifest
+
+
 def import_(snap_dir: Path | str | None = None, db_path: Path | str | None = None, force: bool = False,
             log=print) -> dict:
     """snapshot/ → 新数据库。目标数据库已有商品时默认拒绝（防止覆盖你本地的数据），force=True 会先备份再覆盖。"""
@@ -179,6 +231,7 @@ def import_(snap_dir: Path | str | None = None, db_path: Path | str | None = Non
     target = Path(db_path or DB_PATH)
     if not (src / "manifest.json").exists():
         raise FileNotFoundError(f"{src} 里没有快照（缺 manifest.json）")
+    verify(src)   # 先核对，再动目标数据库：校验失败时本地数据原样保留
     if target.exists():
         with sqlite3.connect(target) as c:
             try:

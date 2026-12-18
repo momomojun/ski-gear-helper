@@ -261,10 +261,109 @@ def test_publish_yes_uploads_dated_and_latest(packed, fake_base, fake_gh, tmp_pa
 
 def test_summary_compares_with_previous_latest(packed):
     _, rel = packed
-    prev = {"data_day": "2026-10-10", "stats": {"active_listings": 5}}
+    assert rel["stats"]["by_site_cat"] == {"evo/ski": 1}
+    prev = {"data_day": "2026-10-10", "stats": {"active_listings": 5, "by_site_cat": {"evo/ski": 2}}}
     text = release.summary(rel, REPO, prev)
     assert "-4（5 → 1）" in text and "rei(blocked)" in text and "data-2026-10-20 和 data-latest" in text
+    assert "没有 网站/分类 的商品数骤降" in text and "可疑" not in text
     assert "第一版" in release.summary(rel, REPO, None)
+    assert "无法逐项比较" in release.summary(rel, REPO, {"data_day": "2026-10-10", "stats": {}})
+
+
+def test_health_check_flags_drops_below_half(packed):
+    _, rel = packed
+    prev = {"stats": {"by_site_cat": {"evo/ski": 40, "evo/boot": 25, "rei/ski": 19, "evo/jacket": 0}}}
+    sus = release.suspects(rel, prev)
+    # evo/ski 40→1、evo/boot 25→0 可疑；rei/ski 基线不足 20 不算
+    assert [x["key"] for x in sus] == ["evo/ski", "evo/boot"]
+    assert release.suspects(rel, {"stats": {"by_site_cat": {"evo/ski": 2}}}) == []
+    assert release.suspects(rel, None) is None
+    text = release.summary(rel, REPO, {"data_day": "x", **prev})
+    assert "建议不发布" in text and "evo/ski: 40 → 1" in text
+
+
+def _publish_prev(fake_base, prev_stats):
+    d = fake_base / REPO / "releases" / "download" / release.LATEST_TAG
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "manifest.json").write_text(json.dumps({"archive": "x", "sha256": "0", "data_day": "2026-10-01",
+                                                 "stats": prev_stats}), encoding="utf-8")
+
+
+def test_publish_yes_refuses_suspicious_unless_allowed(packed, fake_base, fake_gh, tmp_path):
+    _publish_prev(fake_base, {"active_listings": 50, "by_site_cat": {"evo/ski": 50}})
+    with pytest.raises(release.ReleaseError, match="--allow-suspicious"):
+        release.publish(REPO, tmp_path / "out", yes=True, **quiet)
+    assert not [c for c in fake_gh if "upload" in c]
+    asked = []
+    r = release.publish(REPO, tmp_path / "out", stdin=_Stdin(True), ask=lambda p: asked.append(p) or "", **quiet)
+    assert r["status"] == "cancelled" and "建议不发布" in asked[0]
+    r = release.publish(REPO, tmp_path / "out", yes=True, allow_suspicious=True, **quiet)
+    assert r["status"] == "published"
+
+
+# ---- manifest format 2：每个文件的 sha256 / 行数 / 列清单，导入前核对
+
+def test_manifest_v2_lists_files_and_columns(packed, tmp_path):
+    src, _ = packed
+    m = snapshot.export(src, tmp_path / "snap", **quiet)
+    assert m["format"] == 2
+    assert m["files"]["listings/evo.jsonl"]["rows"] == 1 and len(m["files"]["listings/evo.jsonl"]["sha256"]) == 64
+    assert "title" in m["tables"]["listings"] and m["files"]["retailers.jsonl"]["rows"] == 2
+
+
+@pytest.mark.parametrize("damage", ["edit", "truncate", "extra", "missing", "columns"])
+def test_import_refuses_snapshot_that_does_not_match_manifest(packed, tmp_path, damage):
+    src, _ = packed
+    snap = tmp_path / "snap"
+    snapshot.export(src, snap, **quiet)
+    f = snap / "listings" / "evo.jsonl"
+    lines = f.read_text(encoding="utf-8").splitlines(keepends=True)
+    if damage == "edit":
+        f.write_text("".join(lines).replace("499.95", "4.99"), encoding="utf-8", newline="")
+    elif damage == "truncate":
+        f.write_text(lines[0], encoding="utf-8", newline="")
+    elif damage == "extra":
+        (snap / "listings" / "fake.jsonl").write_text(lines[0], encoding="utf-8")
+    elif damage == "missing":
+        f.unlink()
+    else:   # 文件本身没动、只改 manifest 里的列清单：也要被列检查拦下
+        m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
+        m["tables"]["listings"] = m["tables"]["listings"][:-1]
+        (snap / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    dst = tmp_path / "dst.db"
+    with pytest.raises(snapshot.SnapshotIntegrityError):
+        snapshot.import_(snap, dst, **quiet)
+    assert not dst.exists()
+
+
+def test_import_still_accepts_format_1_snapshot(packed, tmp_path):
+    src, _ = packed
+    snap = tmp_path / "snap"
+    snapshot.export(src, snap, **quiet)
+    m = json.loads((snap / "manifest.json").read_text(encoding="utf-8"))
+    for k in ("files", "tables"):
+        m.pop(k)
+    m["format"] = 1
+    (snap / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    assert snapshot.import_(snap, tmp_path / "dst.db", **quiet)["listings"] == 1
+
+
+def test_pull_refuses_archive_with_tampered_file(packed, fake_base, tmp_path):
+    """压缩包本身的 sha256 对得上（发布方重新打过包），但里面的文件和内层 manifest 不一致：拒绝导入，本地数据不动。"""
+    _, rel = packed
+    work = tmp_path / "work"
+    snap = release.extract(rel["path"], work)
+    f = snap / "listings" / "evo.jsonl"
+    f.write_text(f.read_text(encoding="utf-8").replace("499.95", "1.00"), encoding="utf-8", newline="")
+    bad = tmp_path / "bad.tar.gz"
+    with tarfile.open(bad, "w:gz") as tar:
+        tar.add(snap, arcname="snapshot")
+    forged = {**rel, "path": str(bad), "sha256": release.sha256_file(bad)}
+    _fake_release(fake_base, forged)
+    dst = tmp_path / "local.db"
+    with pytest.raises(snapshot.SnapshotIntegrityError):
+        release.pull(REPO, db_path=dst, **quiet)
+    assert not dst.exists()
 
 
 def test_publish_repo_resolution(monkeypatch):
