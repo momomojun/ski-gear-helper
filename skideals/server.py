@@ -252,6 +252,7 @@ def api_trust_retailers():
                     "cats": json.loads(st["cats_json"]) if st.get("cats_json") else {},
                     "cat_config": sorted(k for k, v in c.get("by_category", {}).items() if v.get("enabled", True) is not False),
                     "enabled": c.get("enabled", True), "adapter": c.get("adapter", "shopify"),
+                    "disabled_reason": c.get("disabled_reason"), "disabled_on": c.get("disabled_on"),
                     "notes": c.get("notes"), "price_match": c.get("price_match"),
                     "dd": trust.due_diligence(domain),
                     "status": st.get("last_status"), "msg": st.get("last_msg"),

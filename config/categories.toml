@@ -3812,7 +3812,7 @@ enabled = false
 # Danner：Hike 分类里混有打猎款（Mossy Oak 等迷彩），用 exclude_title 去掉。网站没写 US，同 Topo。
 [danner.hiking_shoe]
 shoe_size_system = "US"   # 美国品牌官网，尺码就是美码（网站没明写）
-pages = [{ category_id = 498, gender = "men", name = "men/hike" }, { category_id = 509, gender = "women", name = "women/hike" }]
+pages = [{ path = "/men/hike", gender = "men" }, { path = "/women/hike", gender = "women" }]
 exclude_title = "Mossy Oak|Realtree|Kryptek|Optifade"
 
 # ---- 2026-10-26 新增 / 补充分类

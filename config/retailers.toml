@@ -719,6 +719,9 @@ brand = "Blackstrap"
 [[retailers]]
 id = "stance"
 name = "Stance 官网"
+enabled = false
+disabled_on = "2026-12-18"
+disabled_reason = "Shopify 店铺对匿名客户端隐藏商品目录（products.json、搜索、atom 都返回空，商品页跳回首页），agents.md 要求代理改用 UCP 接口并用 Web Bot Auth 签名身份；未注册身份前不抓，见 docs/blocked-retailers.md"
 country = "US"
 currency = "USD"
 url = "https://www.stance.com"
@@ -1400,7 +1403,9 @@ adapter = "danner"
 tier = "brand"
 brand = "Danner"
 min_interval = 2.0
-# Magento GraphQL GET (men/hike 498, women/hike 509), about 7 requests. LaCrosse Footwear / ABC-Mart.
+# LaCrosse Footwear / ABC-Mart. 2026-12-18：Magento /graphql 被 Cloudflare 托管挑战，不再使用；
+# 改为读分类页（/men/hike、/women/hike）里的 Constructor.io 前端配置，调用页面自己用的公开 browse 接口（约 6 个请求）。
+# 这个接口如果也出现挑战 / 403，按“被挡”处理并停用，不再换路。
 
 # ---- 2026-10-26 新增（调研见 due_diligence.json）
 
@@ -1586,6 +1591,9 @@ brand = "Giro"
 [[retailers]]
 id = "backcountry"
 name = "Backcountry"
+enabled = false
+disabled_on = "2026-12-18"
+disabled_reason = "AWS WAF JavaScript 挑战（HTTP 202 + x-amzn-waf-action: challenge，连 robots.txt 都被挑战），按抓取原则不绕过；正规数据渠道见 docs/blocked-retailers.md"
 country = "US"
 currency = "USD"
 url = "https://www.backcountry.com"
@@ -1597,6 +1605,9 @@ max_pages = 5
 [[retailers]]
 id = "steepandcheap"
 name = "Steep & Cheap"
+enabled = false
+disabled_on = "2026-12-18"
+disabled_reason = "AWS WAF JavaScript 挑战（HTTP 202 + x-amzn-waf-action: challenge，连 robots.txt 都被挑战），按抓取原则不绕过；正规数据渠道见 docs/blocked-retailers.md"
 country = "US"
 currency = "USD"
 url = "https://www.steepandcheap.com"
@@ -1619,6 +1630,9 @@ price_match = "加拿大顶级独立雪具大店，支持直邮美国与跨境�
 [[retailers]]
 id = "levelnine"
 name = "Level Nine Sports"
+enabled = false
+disabled_on = "2026-12-18"
+disabled_reason = "AWS WAF JavaScript 挑战（HTTP 202 + x-amzn-waf-action: challenge，连 robots.txt 都被挑战），按抓取原则不绕过；正规数据渠道见 docs/blocked-retailers.md"
 country = "US"
 currency = "USD"
 url = "https://www.levelninesports.com"
@@ -1985,6 +1999,9 @@ price_match = "法国顶级滑雪运动与高山户外商城（英国站，英�
 [[retailers]]
 id = "sportconrad"
 name = "Sport Conrad"
+enabled = false
+disabled_on = "2026-12-18"
+disabled_reason = "Cloudflare 托管挑战（HTTP 403 + cf-mitigated: challenge，首页和分类页都是），按抓取原则不绕过；正规数据渠道见 docs/blocked-retailers.md"
 country = "DE"
 currency = "EUR"
 url = "https://www.sport-conrad.com"
