@@ -150,6 +150,8 @@ python3 -m venv .venv
 
 **美国（自动抓取）**
 
+2026-12-18 新增 6 家（Shopify，每家都做过可信度检测和公开资料核查）：滑雪专业店 **Gear West**（明尼苏达）、**Outdoor Sports Center**（康涅狄格）、**ERIK'S**（中西部连锁）；户外店 **Mountain High Outfitters**（只接服装配件）；雪镜头盔品牌 **SPY**、**Wildhorn**。
+
 2026-10-26 再新增 19 家（专用抓取器）：**K2、Line、Völkl、Marker、Dalbello**（K2 Sports 平台，按 robots 要求每 20 秒一个请求）、**Rossignol、Dynastar-Lange、Giro**（Salesforce Commerce）、**Running Warehouse、Topo Athletic、Danner**、**Bentgate、Wasatch Touring**（Lightspeed）、**Mountain Shop**（WooCommerce）、**Skimo Co、KÜHL、POC、Dynafit**，以及 **Skirack**（只接雪鞋、保暖内衣）。
 
 2026-10-25 新增 26 家（每家都核对过 robots、反爬、币种和公司背景）：滑雪专业店 **Ski Barn、Ski Country Sports、Pro Ski Service、Alpenglow Sports、Next Adventure**；品牌官网 **Atomic、Faction、ON3P、Scarpa、LEKI、Smith、Anon、Burton、Hestra、Icebreaker、Le Bent、POW、Sync、Krimson Klover、Autumn、Wigwam、Spacecraft**；户外鞋品牌 **KEEN、Oboz、LOWA、La Sportiva**；evo、EMS、Campmor、Outdoor Research 增加户外分类。
@@ -162,8 +164,8 @@ python3 -m venv .venv
 |---|---|
 | 大型零售商 / 特卖名站 | evo、REI、Christy Sports、Sports Basement、Peter Glenn、Sun & Ski Sports、SCHEELS、**Backcountry**、**Steep & Cheap**、**Sierra**、**Curated**、**Corbetts**、**Level Nine Sports**、**Zappos**（只抓滑雪服装） |
 | 欧洲直邮 / 淘货名站 | **Ekosport**（欧洲最大滑雪特卖）、**Glisshop**（法国阿尔卑斯名站）、**Sport Conrad**（德国百年滑雪登山名店） |
-| 专业雪具店 / 户外店 | Skis.com、Ski Essentials、The Ski Monster、Start Haus、Alpine Shop (VT)、Outdoor Gear Exchange、Ski Depot/RaceSkis、Aspen Ski and Board、Utah Ski Gear、Cripple Creek Backcountry、Colorado Ski Shop、Neptune Mountaineering、Tahoe Mountain Sports、Jans、Campmor、Gorsuch、EMS、Bentgate、Skimo Co、Wasatch Touring、Mountain Shop、Skirack、Ski Barn、Ski Country Sports、Pro Ski Service、Alpenglow Sports、Next Adventure、Half-Moon Outfitters、Trail Creek Outfitters、Appalachian Outfitters、**Powder7**、**Basin Sports**、**Ski Pro**、**Suburban Sports**、**Bob's Sports Chalet** |
-| 双板 / 雪靴 / 固定器巨头官网 | **Salomon（萨洛蒙）**、**Blizzard-Tecnica（暴风雪/泰尼卡）**、**Nordica（诺迪卡）**、**Head / Tyrolia（海德）**、**Elan（爱兰）**、**Fischer（菲舍尔）**、K2、Line、Völkl、Marker、Dalbello、Rossignol、Dynastar-Lange、Dynafit、Giro、POC、Atomic、Faction、ON3P、Black Crows、Armada、DPS、Moment、4FRNT、J Skis、Icelantic、Liberty、Black Diamond、Scarpa、LEKI、Smith、Anon、**Oakley** |
+| 专业雪具店 / 户外店 | Skis.com、Ski Essentials、The Ski Monster、Start Haus、Alpine Shop (VT)、Outdoor Gear Exchange、Ski Depot/RaceSkis、Aspen Ski and Board、Utah Ski Gear、Cripple Creek Backcountry、Colorado Ski Shop、Neptune Mountaineering、Tahoe Mountain Sports、Jans、Campmor、Gorsuch、EMS、Bentgate、Skimo Co、Wasatch Touring、Mountain Shop、Skirack、Ski Barn、Ski Country Sports、Pro Ski Service、Alpenglow Sports、Next Adventure、Half-Moon Outfitters、Trail Creek Outfitters、Appalachian Outfitters、**Powder7**、**Basin Sports**、**Ski Pro**、**Suburban Sports**、**Bob's Sports Chalet**、**Gear West**、**Outdoor Sports Center**、**ERIK'S**、**Mountain High Outfitters** |
+| 双板 / 雪靴 / 固定器巨头官网 | **Salomon（萨洛蒙）**、**Blizzard-Tecnica（暴风雪/泰尼卡）**、**Nordica（诺迪卡）**、**Head / Tyrolia（海德）**、**Elan（爱兰）**、**Fischer（菲舍尔）**、K2、Line、Völkl、Marker、Dalbello、Rossignol、Dynastar-Lange、Dynafit、Giro、POC、Atomic、Faction、ON3P、Black Crows、Armada、DPS、Moment、4FRNT、J Skis、Icelantic、Liberty、Black Diamond、Scarpa、LEKI、Smith、Anon、**Oakley**、**SPY**、**Wildhorn** |
 | 顶级户外 / 高山硬壳 / 雪崩装备 | **Arc'teryx（始祖鸟）**、**Patagonia（巴塔哥尼亚）**、**The North Face（北面）**、**Mammut（猛犸象）**、**Norrøna（老人头）**、**Helly Hansen**、**Columbia**、**Mountain Hardwear**、**BCA（Backcountry Access 雪崩三件套）**、**Osprey（鱼鹰背包）**、**Gregory（格里高利背包）**、Marmot、Spyder、Obermeyer、Volcom、Outdoor Research、Smartwool、Flylow、Stio、Strafe、Halfdays、Fera、686、Airblaster、Jones、Trew、Mons Royale、Minus33、Hot Chillys、Blackstrap、Ibex、Voormi、Duckworth、Aztech、Seirus、Swany、Gordini、Kombi、Give'r、Skida、Turtle Fur、Coal、Dakine、Stance、Darn Tough、Point6、Farm to Feet、Burton、Hestra、Icebreaker、Le Bent、POW、Sync、Krimson Klover、Autumn、Wigwam、Spacecraft |
 | 越野跑 / 徒步户外鞋 | **Hoka**、**Altra**、**Merrell**、Running Warehouse、KEEN、Oboz、LOWA、La Sportiva、Topo Athletic、Danner、KÜHL |
 

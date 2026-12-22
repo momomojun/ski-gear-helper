@@ -3341,6 +3341,116 @@
       "sources": [
         "https://www.sport-conrad.com/en/about-us/"
       ]
+    },
+    "gearwest": {
+      "checked_at": "2026-12-18",
+      "id": "gearwest",
+      "domain": "gearwest.com",
+      "hq": "1786 W Wayzata Blvd, Long Lake, MN 55356",
+      "founded": "1991 (Gear West Alpine opened 2012)",
+      "ownership_notes": "Founded by Jan Guenther and Brian Knutson; independent specialty ski/bike/run campus",
+      "physical_stores": "3 stores on one campus in Long Lake, MN",
+      "complaints": "None found",
+      "authorized_dealer_evidence": "Current Atomic/Nordica/Fischer/DPS/Kästle alpine lines; Blister Recommended Shop",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "B",
+      "verdict_reason": "Long-running independent ski shop, trust check 100",
+      "sources": [
+        "https://gearwest.com/pages/about-gear-west",
+        "https://blisterreview.com/blister-shops/gear-west-alpine",
+        "https://gearwest.com/blogs/gear-west-blog/gear-west-the-pig-thirty-years-ago"
+      ]
+    },
+    "eriks": {
+      "checked_at": "2026-12-18",
+      "id": "eriks",
+      "domain": "eriksbikeshop.com",
+      "hq": "Minneapolis, MN (Shopify store registration); first store Richfield, MN",
+      "founded": "1977",
+      "ownership_notes": "Founded by Erik Saltvold; described as the largest independent bicycle retailer in the US",
+      "physical_stores": "~30 stores in MN, WI, IL, IA, SD, KS, AR (ski at a subset)",
+      "complaints": "None found",
+      "authorized_dealer_evidence": "Current 2026 Atomic/Salomon/Völkl/Elan/Line ski collections",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "B",
+      "verdict_reason": "Large Midwest chain since 1977, trust check 100",
+      "sources": [
+        "https://www.eriksbikeshop.com/blog/post/eriks-history",
+        "https://eriksbikeshop.com/stores",
+        "https://www.bremer.com/insights/business/2019-10-30-customer-success-story-eriks-bike-board-ski"
+      ]
+    },
+    "outdoorsports": {
+      "checked_at": "2026-12-18",
+      "id": "outdoorsports",
+      "domain": "outdoorsports.com",
+      "hq": "80 Danbury Road (Route 7), Wilton, CT 06897",
+      "founded": "Unknown (site claims 60–70 years in business)",
+      "ownership_notes": "Family-run",
+      "physical_stores": "1 store, Wilton, CT",
+      "complaints": "None found; BBB A+",
+      "authorized_dealer_evidence": "Large ski/boot/binding assortment; Rossignol dealer locator lists Connecticut dealers",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "B",
+      "verdict_reason": "Long-running family ski shop, trust check 100",
+      "sources": [
+        "https://www.outdoorsports.com/pages/about-our-store",
+        "https://goodmorningwilton.com/family-run-outdoor-sports-center-scales-heights-with-local-roots-that-run-deep/"
+      ]
+    },
+    "mountainhigh": {
+      "checked_at": "2026-12-18",
+      "id": "mountainhigh",
+      "domain": "mountainhighoutfitters.com",
+      "hq": "Birmingham, AL",
+      "founded": "1999 (as High Country Outfitters; renamed 2007)",
+      "ownership_notes": "Founded by Christopher Groom; Grassroots Outdoor Alliance member",
+      "physical_stores": "~20 stores in AL, GA, TN, FL",
+      "complaints": "None found",
+      "authorized_dealer_evidence": "Patagonia/The North Face/Arc'teryx apparel retailer (outdoor, not a ski hard-goods shop)",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "B",
+      "verdict_reason": "Regional outdoor chain since 1999, trust check 95; apparel only",
+      "sources": [
+        "https://sgbonline.com/alabama-retailer-joins-grassroots-outdoor-alliance/",
+        "https://www.locally.com/store/395/mountain-high-outfitters"
+      ]
+    },
+    "wildhorn": {
+      "checked_at": "2026-12-18",
+      "id": "wildhorn",
+      "domain": "wildhornoutfitters.com",
+      "hq": "Draper, UT 84020 (mailing address)",
+      "founded": "2015",
+      "ownership_notes": "Independent Utah brand (goggles, helmets); US Ski Team supplier per product listings",
+      "physical_stores": "None (direct-to-consumer brand)",
+      "complaints": "None found",
+      "authorized_dealer_evidence": "Brand's own store",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "brand",
+      "verdict_reason": "Official brand store, trust check 81 (high discount median is clearance of past-season goggles)",
+      "sources": [
+        "https://wildhornoutfitters.com/pages/about",
+        "https://trademarks.justia.com/869/66/wildhorn-86966334.html"
+      ]
+    },
+    "spy": {
+      "checked_at": "2026-12-18",
+      "id": "spy",
+      "domain": "spyoptic.com",
+      "hq": "Carlsbad, CA",
+      "founded": "1994",
+      "ownership_notes": "Acquired by Bollé Brands 2019; now part of Safilo Group",
+      "physical_stores": "None (brand store)",
+      "complaints": "None found",
+      "authorized_dealer_evidence": "Brand's own store",
+      "returns": "Return, shipping, privacy, terms pages present (check-site)",
+      "verdict": "brand",
+      "verdict_reason": "Official brand store, trust check 81 (high discount median is clearance)",
+      "sources": [
+        "https://sgbonline.com/bolle-brands-acquires-spy-optic/",
+        "https://sgbonline.com/pressrelease/spy-optic-enters-new-chapter-as-part-of-safilo-group/"
+      ]
     }
   }
 }

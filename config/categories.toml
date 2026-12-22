@@ -4743,3 +4743,231 @@ categories = [{ path = "/en/ski/ski-clothing/ski-jackets/men/", gender = "men" }
 categories = [{ path = "/en/ski/ski-clothing/ski-pants/men/", gender = "men" }, { path = "/en/ski/ski-clothing/ski-pants/women/", gender = "women" }]
 [sportconrad.bag]
 categories = ["/en/ski/bags/ski-bags/", "/en/ski/bags/ski-boot-bags/"]
+
+# ---- 2026-12-18 新增
+
+[gearwest.binding]
+collections = ["alpine-bindings"]
+
+[gearwest.boot]
+collections = ["alpine-boots"]
+[gearwest.boot.hints]
+"kids-alpine-boots" = { gender = "kids" }
+"mens-alpine-boots" = { gender = "men" }
+"womens-alpine-boots" = { gender = "women" }
+
+[gearwest.pole]
+collections = ["alpine-poles"]
+
+[gearwest.helmet]
+collections = ["helmets"]
+
+# gearwest 的 goggles collection 是空的（2026-12），不接雪镜
+
+[gearwest.jacket]
+collections = ["kids-jackets", "womens-alpine-ski-jackets"]
+[gearwest.jacket.hints]
+"kids-jackets" = { gender = "kids" }
+"womens-alpine-ski-jackets" = { gender = "women" }
+
+[gearwest.pants]
+collections = ["kids-pants"]
+[gearwest.pants.hints]
+"kids-pants" = { gender = "kids" }
+
+[gearwest.midlayer]
+collections = ["kids-midlayers", "men-shirts-jerseys-midlayers", "womens-shirts-jerseys-midlayers"]
+[gearwest.midlayer.hints]
+"kids-midlayers" = { gender = "kids" }
+"men-shirts-jerseys-midlayers" = { gender = "men" }
+"womens-shirts-jerseys-midlayers" = { gender = "women" }
+
+[gearwest.baselayer]
+collections = ["mens-baselayers", "womens-baselayers-bras-compression"]
+[gearwest.baselayer.hints]
+"mens-baselayers" = { gender = "men" }
+"womens-baselayers-bras-compression" = { gender = "women" }
+
+[gearwest.glove]
+collections = ["gloves-mittens"]
+
+[gearwest.bag]
+collections = ["ski-bags-and-storage"]
+
+[gearwest.tuning]
+collections = ["alpine-wax-tools", "alpine-wax"]
+
+
+[eriks.binding]
+collections = ["ski-bindings"]
+[eriks.binding.hints]
+"kids-ski-bindings" = { gender = "kids" }
+
+[eriks.boot]
+collections = ["ski-boots"]
+[eriks.boot.hints]
+"kids-ski-boots" = { gender = "kids" }
+"mens-ski-boots" = { gender = "men" }
+"womens-ski-boots" = { gender = "women" }
+
+[eriks.pole]
+collections = ["ski-poles"]
+[eriks.pole.hints]
+"kids-ski-poles" = { gender = "kids" }
+
+[eriks.helmet]
+collections = ["winter-ski-helmets-parts-and-accessories", "winter-ski-helmets", "winter-ski-helmets-adult"]
+[eriks.helmet.hints]
+"kids-ski-helmet" = { gender = "kids" }
+
+[eriks.goggle]
+collections = ["ski-goggles", "winter-ski-goggles-adult", "ski-goggles-womens"]
+[eriks.goggle.hints]
+"kids-ski-goggles" = { gender = "kids" }
+
+[eriks.jacket]
+collections = ["ski-jackets"]
+[eriks.jacket.hints]
+"mens-ski-jacket" = { gender = "men" }
+"womens-ski-jackets" = { gender = "women" }
+
+[eriks.pants]
+collections = ["ski-pants"]
+[eriks.pants.hints]
+"mens-ski-pants" = { gender = "men" }
+"womens-ski-pants" = { gender = "women" }
+
+# eriks 的 ski-mid-layer / ski-base-layer 是同一个混装页（133 件，抓绒和保暖内衣混在一起，标题分不开），不接入
+
+[eriks.glove]
+collections = ["winter-gloves-mitts", "winter-ski-gloves-and-mittens-adult", "gloves-and-mittens"]
+[eriks.glove.hints]
+"kids-winter-gloves-mittens" = { gender = "kids" }
+"mens-winter-gloves-mittens" = { gender = "men" }
+"womens-winter-gloves-mittens" = { gender = "women" }
+
+[eriks.sock]
+collections = ["ski-socks"]
+[eriks.sock.hints]
+"mens-ski-socks" = { gender = "men" }
+"womens-ski-socks" = { gender = "women" }
+
+[eriks.facewear]
+collections = ["ski-hats-face-masks", "hats-face-masks", "clothing-face-and-neck-warmers"]
+[eriks.facewear.hints]
+"kids-winter-hats-facemasks" = { gender = "kids" }
+"mens-winter-hats-facemasks" = { gender = "men" }
+"womens-winter-hats-facemasks" = { gender = "women" }
+
+[eriks.hat]
+collections = ["ski-hats-face-masks", "ski-hats"]
+[eriks.hat.hints]
+"kids-winter-hats-facemasks" = { gender = "kids" }
+"mens-ski-hats" = { gender = "men" }
+"womens-ski-hats" = { gender = "women" }
+
+[eriks.backpack]
+collections = ["ski-backpacks"]
+
+[eriks.bag]
+collections = ["ski-bags", "ski-boot-bags", "winter-ski-bags-ski-bags"]
+
+[eriks.tuning]
+collections = ["ski-tools", "ski-wax", "ski-tuning-kit", "ski-wax-iron"]
+
+[outdoorsports.helmet]
+collections = ["ski-collection-helmets"]
+
+[outdoorsports.goggle]
+collections = ["ski-collection-goggles"]
+
+[outdoorsports.jacket]
+collections = ["men-s-jackets", "women-s-jackets", "kid-s-jackets"]
+[outdoorsports.jacket.hints]
+"men-s-jackets" = { gender = "men" }
+"women-s-jackets" = { gender = "women" }
+"kid-s-jackets" = { gender = "kids" }
+
+[outdoorsports.binding]
+collections = ["ski-bindings"]
+
+[outdoorsports.boot]
+collections = ["ski-boot"]
+
+[outdoorsports.pole]
+collections = ["ski-poles"]
+
+[outdoorsports.pants]
+collections = ["ski-pants"]
+[outdoorsports.pants.hints]
+"kids-ski-pants" = { gender = "kids" }
+"mens-ski-pants" = { gender = "men" }
+"women-s-ski-pants" = { gender = "women" }
+
+[outdoorsports.baselayer]
+collections = ["kids-baselayers", "mens-baselayers", "womens-baselayers"]
+[outdoorsports.baselayer.hints]
+"kids-baselayers" = { gender = "kids" }
+"mens-baselayers" = { gender = "men" }
+"womens-baselayers" = { gender = "women" }
+
+[outdoorsports.glove]
+collections = ["gloves-and-mittens"]
+[outdoorsports.glove.hints]
+"kids-gloves-and-mittens" = { gender = "kids" }
+"mens-gloves-and-mittens" = { gender = "men" }
+
+[outdoorsports.sock]
+collections = ["ski-socks"]
+
+[outdoorsports.bag]
+collections = ["ski-boot-bags"]
+
+[mountainhigh.ski]
+enabled = false
+
+[mountainhigh.goggle]
+collections = ["ski-goggles"]
+
+[mountainhigh.jacket]
+collections = ["ski-jackets", "ski-jackets-495", "kids-jackets", "mens-jackets", "womens-jackets"]
+[mountainhigh.jacket.hints]
+"kids-jackets" = { gender = "kids" }
+"mens-jackets" = { gender = "men" }
+"womens-jackets" = { gender = "women" }
+
+[mountainhigh.pants]
+collections = ["ski-pants-501", "ski-pants"]
+
+[mountainhigh.midlayer]
+collections = ["fleece-jackets-487", "fleece-jackets-741", "fleece-jackets"]
+
+[mountainhigh.baselayer]
+collections = ["baselayers"]
+
+[mountainhigh.glove]
+collections = ["gloves"]
+
+[mountainhigh.sock]
+collections = ["ski-socks"]
+
+[mountainhigh.hat]
+collections = ["beanies-537", "beanies"]
+
+[wildhorn.ski]
+enabled = false
+
+[wildhorn.helmet]
+collections = ["snow-helmets"]
+
+[wildhorn.goggle]
+collections = ["snow-goggles"]
+
+[spy.ski]
+enabled = false
+
+[spy.helmet]
+collections = ["snow-helmets"]
+
+[spy.goggle]
+collections = ["snow-goggle-frames"]
